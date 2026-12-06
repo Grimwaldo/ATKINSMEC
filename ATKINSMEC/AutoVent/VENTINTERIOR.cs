@@ -144,6 +144,65 @@ namespace ATKINSMEC
                 .ToList();
         }
 
+        // THE KEYWORD'S MODELS THAT FIND NOTHING, said under the dialog's
+        // list (user, 2026-12-06: SID-TG-ATR-ID-MDL-05091 was loaded and
+        // named by "ID", and the dialog said only that no model "holds
+        // "IND, ID" and has rooms") - each placement the keywords name that
+        // is listed on no level: no room with an area read from it (floors
+        // empty - its row in Linked models says what its rooms are), or
+        // rooms, but on none of this model's levels. Empty when there are
+        // none, or no keyword (every placement - the old way).
+        public static string NothingFound(
+            IEnumerable<KeyValuePair<long, string>> links,
+            IDictionary<long, List<double>> floors,
+            IList<VENTLEVELMAP.Storey> storeys,
+            string keyword,
+            ICollection<long> exclude)
+        {
+            if (links == null || storeys == null || Words(keyword).Length == 0)
+                return string.Empty;
+
+            var listed = new HashSet<long>(Find(links, floors, storeys, keyword, exclude).Select(f => f.LinkId));
+
+            var none = new List<string>();
+            var off = new List<string>();
+
+            foreach (KeyValuePair<long, string> link in links)
+            {
+                if (exclude != null && exclude.Contains(link.Key))
+                    continue;
+
+                if (listed.Contains(link.Key) || !Named(link.Value, keyword))
+                    continue;
+
+                List<double> its;
+
+                if (floors == null || !floors.TryGetValue(link.Key, out its) || its == null || its.Count == 0)
+                    none.Add(link.Value ?? string.Empty);
+                else
+                    off.Add(link.Value ?? string.Empty);
+            }
+
+            var said = new List<string>();
+
+            if (none.Count > 0)
+            {
+                said.Add(string.Join(", ", none.Distinct(StringComparer.OrdinalIgnoreCase)) +
+                         (none.Count == 1 ? " has" : " have") +
+                         " no rooms with an area - see " + (none.Count == 1 ? "its row" : "their rows") +
+                         " in Linked models.");
+            }
+
+            if (off.Count > 0)
+            {
+                said.Add(string.Join(", ", off.Distinct(StringComparer.OrdinalIgnoreCase)) +
+                         (off.Count == 1 ? " has" : " have") +
+                         " rooms on none of this model's levels.");
+            }
+
+            return string.Join(" ", said);
+        }
+
         // IS THIS PLACEMENT AN INTERIOR MODEL ON THIS STOREY? - what the
         // apartments map asks for every room it considers.
         //

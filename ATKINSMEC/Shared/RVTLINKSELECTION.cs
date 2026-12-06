@@ -219,14 +219,29 @@ namespace ATKINSMEC
             int below = 0;
             int above = 0;
 
-            var placed = new FilteredElementCollector(linked)
+            // and those with no area, which AUTOVENT never reads: placed but
+            // not enclosed (or redundant), or never placed - counted so a
+            // model of rooms like that does not read as having none
+            int notEnclosed = 0;
+            int notPlaced = 0;
+
+            var all = new FilteredElementCollector(linked)
                 .OfCategory(BuiltInCategory.OST_Rooms)
                 .WhereElementIsNotElementType()
-                .Cast<Room>()
-                .Where(r => r.Area > 0);
+                .OfType<Room>();
 
-            foreach (Room room in placed)
+            foreach (Room room in all)
             {
+                if (!(room.Area > 0))
+                {
+                    if (room.Location is LocationPoint)
+                        notEnclosed++;
+                    else
+                        notPlaced++;
+
+                    continue;
+                }
+
                 rooms++;
 
                 int on = VENTLEVELMAP.StoreyOf(storeys, HostElevationOf(link, linked, room));
@@ -272,7 +287,7 @@ namespace ATKINSMEC
             int first = levels.FindIndex(l => carries(l));
 
             if (first < 0)
-                return "nothing modelled on its levels   -   " + Counted(rooms, below, above, false);
+                return "nothing modelled on its levels   -   " + Counted(rooms, below, above, false, notEnclosed, notPlaced);
 
             int last = levels.FindLastIndex(l => carries(l));
 
@@ -293,33 +308,7 @@ namespace ATKINSMEC
                         ? Span(storeys, low, high)
                         : from + "  to  " + to;
 
-            return span + "   -   " + Counted(rooms, below, above, low < 0 || high < 0);
-        }
-
-        // "412 room(s)", and how many will be skipped for standing below
-        // every level of this model or a storey or more over its top one.
-        // Short where the span has just said "below B1_BASEMENT" or "above
-        // L17": the two usually come together - rooms down there stand on a
-        // slab down there - and the long form ran off the end of the row at
-        // 100% scaling.
-        private static string Counted(int rooms, int below, int above, bool spanSaysSo)
-        {
-            if (rooms == 0)
-                return "no rooms";
-
-            var outside = new List<string>();
-
-            if (below > 0)
-                outside.Add(below + " below");
-
-            if (above > 0)
-                outside.Add(above + " above");
-
-            if (outside.Count == 0)
-                return rooms + " room(s)";
-
-            return rooms + " room(s), " + string.Join(", ", outside) +
-                   (spanSaysSo ? string.Empty : " this model's levels");
+            return span + "   -   " + Counted(rooms, below, above, low < 0 || high < 0, notEnclosed, notPlaced);
         }
 
         // WHAT COUNTS AS THE LINK'S CONTENT: every MODEL category it has,

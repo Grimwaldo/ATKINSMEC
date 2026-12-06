@@ -585,6 +585,13 @@ Revit's US families). Room found by `GetRoomAtPoint` at the box middle,
   level name; **several rows picked at once** as in Fixtures - user,
   2026-11-18; level headings never picked; test: `fixturedialogtest`). A keyword the user typed is saved per model; the default
   is saved as null, so models that never changed it follow a new default.
+- **Only rooms WITH AN AREA are read** (every AUTOVENT list). A model
+  whose rooms all have none says so on its links row
+  (`RVTLINKSELECTION.Counted`: "37 room(s), none enclosed" / "none
+  placed", not "no rooms") and a keyword-named model listed on no level
+  is named under the Interior models list (`VENTINTERIOR.NothingFound`) -
+  user, 2026-12-06: SID-TG-ATR-ID-MDL-05091 "not detected", its row said
+  "no rooms".
 - `VENTAPARTMENTS.Build` asks every apartments model which room stands at
   each interior room (`GetRoomAtPoint` at 150 mm, 1.0 m, 1.5 m above its
   floor; **prefers an answer on the room's own storey**). `Map.Settle`

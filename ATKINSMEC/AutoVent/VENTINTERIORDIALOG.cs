@@ -429,11 +429,19 @@ namespace ATKINSMEC
 
         private void Count()
         {
+            // A model the keywords name that is on no level, and why
+            // (VENTINTERIOR.NothingFound)
+            string nothing = VENTINTERIOR.NothingFound(_links, _floors, _storeys, _keyword.Text, _exclude);
+
+            if (nothing.Length > 0)
+                nothing = " " + nothing;
+
             if (_shown.Count == 0)
             {
-                _found.Text = string.IsNullOrWhiteSpace(_keyword.Text)
+                _found.Text = (string.IsNullOrWhiteSpace(_keyword.Text)
                     ? "No linked model has rooms on this model's levels."
-                    : "No linked model's name holds \"" + _keyword.Text.Trim() + "\" and has rooms on this model's levels.";
+                    : "No linked model's name holds \"" + _keyword.Text.Trim() + "\" and has rooms on this model's levels.") +
+                    nothing;
 
                 return;
             }
@@ -444,7 +452,7 @@ namespace ATKINSMEC
 
             _found.Text = models + " model placement(s) found on " + levels + " level(s); " +
                           ticked + " of " + _shown.Count + " ticked. An unticked one is not searched on that " +
-                          "level - its rooms there are not grouped under a redundant room.";
+                          "level - its rooms there are not grouped under a redundant room." + nothing;
         }
 
         // What the ticks say - kept as "follow the keyword" whenever they

@@ -472,6 +472,42 @@ internal static class Program
 
         Check("an MEP model is not an interior model", !VENTINTERIOR.Named("5232535-ATR-TRA-ZZZ-3DM-HVC-000100.rvt", "IND, ID"));
 
+        // ---- WHY A NAMED MODEL IS NOT LISTED: NothingFound (user,
+        // 2026-12-06: SID-TG-ATR-ID-MDL-05091 loaded, named by "ID", its
+        // rooms with no area - the dialog said only "no model holds it") ----
+        string nothing = VENTINTERIOR.NothingFound(links, floors, storeys, "IND", exclude);
+
+        Check("a named placement with no room read says it has no rooms with an area, and where to look",
+            nothing.Contains("ATR-TWR-IND-000050.rvt has no rooms with an area - see its row in Linked models."));
+
+        Check("a named placement whose rooms are all off this model's levels says so",
+            nothing.Contains("ATR-TWR-IND-000060.rvt has rooms on none of this model's levels."));
+
+        Check("...the placements listed, models the keyword does not name and the apartments model are not said",
+            !nothing.Contains("000030") && !nothing.Contains("MEP") && !nothing.Contains("ARC"));
+
+        Check("no keyword (every placement, the old way) says nothing; nothing read is no crash",
+            VENTINTERIOR.NothingFound(links, floors, storeys, " , ", exclude) == string.Empty &&
+            VENTINTERIOR.NothingFound(null, floors, storeys, "IND", exclude) == string.Empty &&
+            VENTINTERIOR.NothingFound(links, null, storeys, "IND", null).Contains("000030.rvt : 2, ATR-TWR-IND-000030.rvt : 1, ATR-TWR-IND-000050.rvt, ATR-TWR-IND-000060.rvt have no rooms"));
+
+        var sid = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<long, string>>
+        {
+            new System.Collections.Generic.KeyValuePair<long, string>(1254300, "SID-TG-ATR-AR-MDL-05091"),
+            new System.Collections.Generic.KeyValuePair<long, string>(1444959, "SID-TG-ATR-ID-MDL-05091")
+        };
+
+        var sidFloors = new System.Collections.Generic.Dictionary<long, System.Collections.Generic.List<double>>
+        {
+            [1254300] = new System.Collections.Generic.List<double> { 4 * M },
+            [1444959] = new System.Collections.Generic.List<double>()
+        };
+
+        Check("the user's SID model: \"IND, ID\" names the ID model, and with no rooms read it is said, not silently left out",
+            VENTINTERIOR.Find(sid, sidFloors, storeys, VENTSETTINGS.DefaultInteriorKeyword, new long[0]).Count == 0 &&
+            VENTINTERIOR.NothingFound(sid, sidFloors, storeys, VENTSETTINGS.DefaultInteriorKeyword, new long[0]) ==
+            "SID-TG-ATR-ID-MDL-05091 has no rooms with an area - see its row in Linked models.");
+
         // ---- what the run searches: Allowed ---------------------------
         Check("following the keyword: a matching placement is searched on every level",
             VENTINTERIOR.Allowed("GR_GROUND FLOOR", 22, "ATR-TWR-IND-000030.rvt : 2", "IND", false, null) &&
