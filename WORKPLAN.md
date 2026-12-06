@@ -88,11 +88,19 @@ apartments log is still 2026-11-18's).
   a keyword-named model that is on no level and why. Tests in
   ventleveltest + ventsettingstest (mutation-checked). Builds 2022,
   2024, 2025, 2027. **Not run in Revit.**
-- **Open, asked the user:** does the ID model have rooms, and are they
-  enclosed when it is opened on its own? If they are enclosed there but
-  read without area through the link (bounded by its own AR link, not
-  loaded in ours?), the fix is in AUTOVENT; if it has no rooms, the
-  model is the fix.
+- User, same evening: "yeah but it should detect the ID models from the
+  "interior models" window". Now EVERY keyword-named placement is listed
+  there: on the levels of its rooms with an area, else of its placed
+  rooms with none ("12 room(s), none enclosed"), else of its content
+  span ("no rooms"). Tests in ventsettingstest (mutation-checked).
+- **Still open:** listing does not GROUP anything - the map searches
+  only rooms with an area, and terminals are found only in rooms with
+  geometry. If the ID model's rooms have no area through the link (it
+  "yeah"-ed having rooms), find out why before anything uses area-less
+  rooms: enclosed when the ID model is opened on its own? bounded by its
+  own AR link (not loaded in ours)? The apartments log now counts them
+  per placement ("NO AREA ... not searched") once a link is ticked
+  Redundant rooms.
 
 ## INSULATOR: DUCT INSULATION renamed, pipes added - 2026-11-18 (night)
 

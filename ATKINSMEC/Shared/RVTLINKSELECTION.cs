@@ -204,6 +204,22 @@ namespace ATKINSMEC
         public static string LevelSpan(
             Document doc, long linkId, List<VENTLEVELMAP.Storey> storeys)
         {
+            int from, to;
+
+            return LevelSpan(doc, linkId, storeys, out from, out to);
+        }
+
+        // ... and the span as storeys of this model (VENTLEVELMAP.StoreyOf:
+        // an index, Below or Above), int.MinValue for none - so Interior
+        // models... can offer a model with no room to place it by on the
+        // levels it stands on (VENTINTERIOR.SpanStoreys)
+        public static string LevelSpan(
+            Document doc, long linkId, List<VENTLEVELMAP.Storey> storeys,
+            out int lowest, out int highest)
+        {
+            lowest = int.MinValue;
+            highest = int.MinValue;
+
             var link = doc == null
                 ? null
                 : doc.GetElement(REVITCOMPAT.NewId(linkId)) as RevitLinkInstance;
@@ -293,6 +309,9 @@ namespace ATKINSMEC
 
             int low = VENTLEVELMAP.StoreyOf(storeys, levels[first].Value);
             int high = VENTLEVELMAP.StoreyOf(storeys, levels[last].Value);
+
+            lowest = low;
+            highest = high;
 
             // Either end may be on no level: below the lowest, or a storey
             // or more over the top (VENTLEVELMAP.Above). The list is lowest
@@ -780,6 +799,8 @@ namespace ATKINSMEC
             if (labels == null || !labels.TryGetValue(linkId, out label))
                 label = linkedDoc.Title;
 
+            double error = double.NaN;
+
             foreach (Room room in new FilteredElementCollector(linkedDoc)
                          .OfCategory(BuiltInCategory.OST_Rooms)
                          .WhereElementIsNotElementType()
@@ -816,6 +837,7 @@ namespace ATKINSMEC
                         LinkName = label,
                         Level = own == null ? string.Empty : own.Name,
                         LevelZ = own == null ? 0 : InternalZ(own),
+                        Floor = UnenclosedFloor(linkInstance, linkedDoc, room, ref error),
                         Inside = inside
                     });
                 }
@@ -826,6 +848,43 @@ namespace ATKINSMEC
             }
 
             return read;
+        }
+
+        // A ROOM WITH NO AREA HAS NO BOX, so its floor is its level's
+        // (HostElevationOf) - corrected by what the link's own levels are
+        // out by (LevelError, as LevelSpan does), measured once per link
+        // (error starts as NaN)
+        private static double UnenclosedFloor(
+            RevitLinkInstance link, Document linked, Room room, ref double error)
+        {
+            double floor = HostElevationOf(link, linked, room);
+
+            BoundingBoxXYZ box = null;
+
+            try
+            {
+                box = room.get_BoundingBox(null);
+            }
+            catch
+            {
+            }
+
+            if (box != null)
+                return floor;
+
+            if (double.IsNaN(error))
+            {
+                try
+                {
+                    error = LevelError(linked);
+                }
+                catch
+                {
+                    error = 0;
+                }
+            }
+
+            return floor + error;
         }
 
         // ==================================================

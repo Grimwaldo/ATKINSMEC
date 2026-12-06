@@ -48,6 +48,12 @@ namespace ATKINSMEC
 
         private readonly List<KeyValuePair<long, string>> _links;
         private readonly IDictionary<long, List<double>> _floors;
+
+        // Each placement's rooms with no area (their floors), and the
+        // levels its model content spans - so a model the keywords name is
+        // listed though none of its rooms has an area (VENTINTERIOR.Find)
+        private readonly IDictionary<long, List<double>> _idle;
+        private readonly IDictionary<long, KeyValuePair<int, int>> _spans;
         private readonly IList<VENTLEVELMAP.Storey> _storeys;
         private readonly ICollection<long> _exclude;
 
@@ -82,10 +88,14 @@ namespace ATKINSMEC
             List<KeyValuePair<long, string>> links,
             IDictionary<long, List<double>> floors,
             IList<VENTLEVELMAP.Storey> storeys,
-            ICollection<long> exclude)
+            ICollection<long> exclude,
+            IDictionary<long, List<double>> idle = null,
+            IDictionary<long, KeyValuePair<int, int>> spans = null)
         {
             _links = links ?? new List<KeyValuePair<long, string>>();
             _floors = floors ?? new Dictionary<long, List<double>>();
+            _idle = idle ?? new Dictionary<long, List<double>>();
+            _spans = spans ?? new Dictionary<long, KeyValuePair<int, int>>();
             _storeys = storeys ?? new List<VENTLEVELMAP.Storey>();
             _exclude = exclude ?? new List<long>();
 
@@ -128,7 +138,7 @@ namespace ATKINSMEC
             Add(grid, 1, Hint(
                 "Rooms of an interior (IND) model are written as units under the redundant room they stand in. " +
                 "Every linked model whose name holds one of the keywords is listed under each level of THIS " +
-                "model where it has rooms - tick the ones to use on that level. " +
+                "model where it has rooms (with none, where it stands) - tick the ones to use on that level. " +
                 "Ctrl or Shift picks several rows; ticking one ticks them all."));
 
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
@@ -294,7 +304,7 @@ namespace ATKINSMEC
 
             var items = new List<ListBoxItem>();
 
-            _shown = VENTINTERIOR.Find(_links, _floors, _storeys, _keyword.Text, _exclude);
+            _shown = VENTINTERIOR.Find(_links, _floors, _storeys, _keyword.Text, _exclude, _idle, _spans);
 
             int? storey = null;
 
@@ -365,7 +375,7 @@ namespace ATKINSMEC
 
             var side = new TextBlock
             {
-                Text = f.Rooms + " room(s)",
+                Text = VENTINTERIOR.RoomsSaid(f),
                 Foreground = Muted,
                 FontSize = 12,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -431,7 +441,7 @@ namespace ATKINSMEC
         {
             // A model the keywords name that is on no level, and why
             // (VENTINTERIOR.NothingFound)
-            string nothing = VENTINTERIOR.NothingFound(_links, _floors, _storeys, _keyword.Text, _exclude);
+            string nothing = VENTINTERIOR.NothingFound(_links, _floors, _storeys, _keyword.Text, _exclude, _idle, _spans);
 
             if (nothing.Length > 0)
                 nothing = " " + nothing;
@@ -452,7 +462,9 @@ namespace ATKINSMEC
 
             _found.Text = models + " model placement(s) found on " + levels + " level(s); " +
                           ticked + " of " + _shown.Count + " ticked. An unticked one is not searched on that " +
-                          "level - its rooms there are not grouped under a redundant room." + nothing;
+                          "level - its rooms there are not grouped under a redundant room." +
+                          (_shown.Any(f => f.Rooms == 0) ? " Only rooms with an area are grouped." : string.Empty) +
+                          nothing;
         }
 
         // What the ticks say - kept as "follow the keyword" whenever they
