@@ -123,7 +123,9 @@ namespace ATKINSMEC
 
             // Allowed here: an external event runs with no transaction
             // open, which is the one thing the setter asks for
-            if (uidoc.ActiveView == null || uidoc.ActiveView.Id != view.Id)
+            bool switched = uidoc.ActiveView == null || uidoc.ActiveView.Id != view.Id;
+
+            if (switched)
                 uidoc.ActiveView = view;
 
             UIView ui = uidoc.GetOpenUIViews()
@@ -136,9 +138,16 @@ namespace ATKINSMEC
                 MinimumMarginFeet,
                 0.25 * Math.Max(max.X - min.X, max.Y - min.Y));
 
-            ui.ZoomAndCenterRectangle(
-                new XYZ(min.X - margin, min.Y - margin, min.Z),
-                new XYZ(max.X + margin, max.Y + margin, max.Z));
+            XYZ from = new XYZ(min.X - margin, min.Y - margin, min.Z);
+            XYZ to = new XYZ(max.X + margin, max.Y + margin, max.Z);
+
+            ui.ZoomAndCenterRectangle(from, to);
+
+            // A view only just opened (from a sheet, say) is zoomed again
+            // once Revit has finished opening it - it puts back its own
+            // zoom over this one otherwise (ZOOMLATER)
+            if (switched)
+                ZOOMLATER.After(app, doc, view.Id, from, to);
 
             string said = "Showing " + what + " in " + view.Name + ".";
 
