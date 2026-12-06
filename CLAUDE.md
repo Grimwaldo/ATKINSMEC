@@ -1059,6 +1059,11 @@ touching a layout.
   `Handler.Home`): a new one needs both halves.
 - Subscribing to a Revit event is itself an API call; so is reading
   `doc.Title` — take what a window needs in its constructor.
+- **A view made active by the API puts back its own zoom** once Revit
+  finishes opening it, after the handler returns (Show in plan from a
+  sheet zoomed to the wrong place, user 2026-12-06): zoom at once AND
+  through `ZOOMLATER.After` (two Idling goes, skipped if the user moved
+  on). AUTOVENT's Show in plan and SPRINKLERS' zoom use it.
 - **A `Connector` dies with the geometry it was read from** — re-read by
   (owner, connector id) after any move.
 - **Insulation and lining are `MEPCurve`s and appear in `AllRefs`** —

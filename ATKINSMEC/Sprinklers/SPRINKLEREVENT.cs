@@ -166,6 +166,10 @@ namespace ATKINSMEC
             if (BoxMin == null || BoxMax == null)
                 return;
 
+            ElementId before = uidoc.ActiveView == null
+                ? ElementId.InvalidElementId
+                : uidoc.ActiveView.Id;
+
             TryActivateLevelPlan(uidoc);
 
             foreach (UIView view in uidoc.GetOpenUIViews())
@@ -179,6 +183,15 @@ namespace ATKINSMEC
                 view.ZoomAndCenterRectangle(
                     BoxMin - margin,
                     BoxMax + margin);
+
+                // A plan only just opened (from a sheet, say) puts back
+                // its own zoom once Revit finishes opening it: again then
+                if (view.ViewId != before)
+                {
+                    ZOOMLATER.After(
+                        app, uidoc.Document, view.ViewId,
+                        BoxMin - margin, BoxMax + margin);
+                }
 
                 break;
             }
