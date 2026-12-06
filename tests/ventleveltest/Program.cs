@@ -192,6 +192,32 @@ internal static class Program
                 && VENTLEVELMAP.NameAt(towerA, Mm(37120)) == "LEVEL 04A");
         }
 
+        // ---- the room count on a link's row (RVTLINKSELECTION.Counted) --
+        // user, 2026-12-06: the ID model's row said "no rooms" and nothing
+        // said its rooms were there with no area
+        {
+            Check("rooms with an area are counted as before",
+                RVTLINKSELECTION.Counted(412, 0, 0, false) == "412 room(s)"
+                && RVTLINKSELECTION.Counted(412, 3, 2, false) == "412 room(s), 3 below, 2 above this model's levels"
+                && RVTLINKSELECTION.Counted(412, 3, 0, true) == "412 room(s), 3 below");
+
+            Check("...and rooms with no area beside them do not lengthen the row",
+                RVTLINKSELECTION.Counted(412, 0, 0, false, 5, 2) == "412 room(s)");
+
+            Check("a model with no rooms at all says no rooms",
+                RVTLINKSELECTION.Counted(0, 0, 0, false) == "no rooms"
+                && RVTLINKSELECTION.Counted(0, 0, 0, true, 0, 0) == "no rooms");
+
+            Check("a model whose rooms are all placed but not enclosed says so",
+                RVTLINKSELECTION.Counted(0, 0, 0, false, 37, 0) == "37 room(s), none enclosed");
+
+            Check("...all never placed",
+                RVTLINKSELECTION.Counted(0, 0, 0, false, 0, 7) == "7 room(s), none placed");
+
+            Check("...or some of each",
+                RVTLINKSELECTION.Counted(0, 0, 0, false, 30, 7) == "37 room(s): 30 not enclosed, 7 not placed");
+        }
+
         // ---- the storey height ----------------------------------------
         {
             Check("nothing, or one level, has no storey to measure - 0",

@@ -755,6 +755,10 @@ namespace ATKINSMEC
             // filled
             public string Span { get; set; }
 
+            // ... as storeys of this model (VENTREAD.LinkRow.From / To)
+            public int SpanFrom { get; set; } = int.MinValue;
+            public int SpanTo { get; set; } = int.MinValue;
+
             // What the apartment ticks found for this placement: "in the
             // apartments of ARC-000020.rvt : 1 on L04 to L10", or empty
             private string _paired = string.Empty;
@@ -1093,6 +1097,8 @@ namespace ATKINSMEC
                     Id = link.Id,
                     Label = link.Label,
                     Span = link.Span,
+                    SpanFrom = link.From,
+                    SpanTo = link.To,
                     IsOn = roomLinks.Contains(link.Id),
                     IsApartments = VENTSETTINGS.ApartmentLinkIds.Contains(link.Id)
                 };
@@ -1680,9 +1686,29 @@ namespace ATKINSMEC
                     : new List<double>();
             }
 
+            // ... and of its rooms with no area, and the levels its model
+            // spans: a model the keywords name is listed though none of its
+            // rooms has an area (user, 2026-12-06 - the ID model)
+            var idle = new Dictionary<long, List<double>>();
+            var spans = new Dictionary<long, KeyValuePair<int, int>>();
+
+            foreach (long linkId in candidates)
+            {
+                List<VENTUNENCLOSED.Room> none;
+
+                idle[linkId] = _unenclosedOf.TryGetValue(linkId, out none) && none != null
+                    ? none.Select(r => r.Floor).ToList()
+                    : new List<double>();
+
+                Tick tick = _links.FirstOrDefault(l => l.Id == linkId);
+
+                if (tick != null)
+                    spans[linkId] = new KeyValuePair<int, int>(tick.SpanFrom, tick.SpanTo);
+            }
+
             string before = VENTREAD.ApartmentsKey();
 
-            var dialog = new VENTINTERIORDIALOG(links, floors, _storeys, VENTSETTINGS.ApartmentLinkIds.ToList())
+            var dialog = new VENTINTERIORDIALOG(links, floors, _storeys, VENTSETTINGS.ApartmentLinkIds.ToList(), idle, spans)
             {
                 Owner = this
             };

@@ -70,6 +70,38 @@ old tutorial (`tests/video/music.py` - no licence needed). Editing in
 Camtasia's timeline by clicking is slow and fiddly; the user trims
 pauses, or Claude does it if asked.
 
+## AUTOVENT: "doesn't detect the ID model" (Revit 2024, SID plot 05) - 2026-12-06
+
+User: "currently running the autovent addin, it doesnt detect the ID model
+in revit 2024". Model SID-TG-ATR-HV-MDL-05091 (central, Desktop\WIP\Plot
+05), 9 loaded links: AR-05000/01/02/04/91/92/93, ID-MDL-05091 (id
+1444959), ST-05091. Seen on screen: the ID model IS loaded and IS named
+by the default keyword "IND, ID", but its links row said "LEVEL 02 to
+MEP LEVEL FFL - no rooms" and Interior models... was empty. AUTOVENT
+reads only rooms with an area (`Area > 0`), so the ID model has no
+rooms, or only not-enclosed / unplaced ones, as Revit gives them to
+the host. No link was ticked Redundant rooms (no `apartments` line; the
+apartments log is still 2026-11-18's).
+
+- Done: the row says what its rooms are ("37 room(s), none enclosed",
+  "none placed", or both counted) and the Interior models dialog names
+  a keyword-named model that is on no level and why. Tests in
+  ventleveltest + ventsettingstest (mutation-checked). Builds 2022,
+  2024, 2025, 2027. **Not run in Revit.**
+- User, same evening: "yeah but it should detect the ID models from the
+  "interior models" window". Now EVERY keyword-named placement is listed
+  there: on the levels of its rooms with an area, else of its placed
+  rooms with none ("12 room(s), none enclosed"), else of its content
+  span ("no rooms"). Tests in ventsettingstest (mutation-checked).
+- **Still open:** listing does not GROUP anything - the map searches
+  only rooms with an area, and terminals are found only in rooms with
+  geometry. If the ID model's rooms have no area through the link (it
+  "yeah"-ed having rooms), find out why before anything uses area-less
+  rooms: enclosed when the ID model is opened on its own? bounded by its
+  own AR link (not loaded in ours)? The apartments log now counts them
+  per placement ("NO AREA ... not searched") once a link is ticked
+  Redundant rooms.
+
 ## INSULATOR: DUCT INSULATION renamed, pipes added - 2026-11-18 (night)
 
 User: "the duct insulation addin should be called insulator, and it
