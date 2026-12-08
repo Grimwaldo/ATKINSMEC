@@ -637,7 +637,11 @@ namespace ATKINSMEC
             // ---- 8d. Each room's model ID, hidden - an update finds it by it
             VENTUPDATE.WriteKeys(ws, layout, roomRows);
 
-            // ---- 8e. Occupancy categories from the rooms' names --------
+            // ---- 8e. Occupancy chosen in Levels and rooms, then the
+            // categories from the rooms' names into what is still blank
+            var chosen = new VENTOCCUPANCY.Filled();
+            VENTOCCUPANCY.Chosen(ws, layout, roomRows, chosen);
+
             if (job.Occupancy != null)
             {
                 result.Occupancy = VENTOCCUPANCY.Fill(ws, layout, roomRows, job.Occupancy, null);
@@ -645,6 +649,9 @@ namespace ATKINSMEC
                 // ...and each apartment's bedrooms and occupants
                 VENTOCCUPANCY.Dwellings(ws, layout, roomRows, result.Occupancy);
             }
+
+            result.Occupancy.Chosen = chosen.Chosen;
+            result.Occupancy.ChosenMissing.UnionWith(chosen.ChosenMissing);
 
             // ---- 9. The Total, and the SUMIFs under it --------------
             TotalOfSubTotals(ws, newTotal, lastCol, subRows);

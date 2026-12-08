@@ -583,6 +583,15 @@ namespace ATKINSMEC
         // Occupancy... window offers
         public static void TemplateChoices(out List<string> fresh, out List<string> exhaust, out List<string> uses)
         {
+            HashSet<string> perUnit;
+            TemplateChoices(out fresh, out exhaust, out uses, out perUnit);
+        }
+
+        // ...and the Table 6-4 categories it rates per unit (PerUnit)
+        public static void TemplateChoices(out List<string> fresh, out List<string> exhaust, out List<string> uses,
+                                           out HashSet<string> perUnit)
+        {
+            perUnit = new HashSet<string>(StringComparer.Ordinal);
             fresh = new List<string>();
             exhaust = new List<string>();
             uses = new List<string> { HeavyUse, LightUse };
@@ -597,6 +606,7 @@ namespace ATKINSMEC
                     fresh = Table(package.Workbook, false) ?? new List<string>();
                     exhaust = Table(package.Workbook, true) ?? new List<string>();
                     uses = Uses(package.Workbook);
+                    perUnit = PerUnit(package.Workbook) ?? perUnit;
                 }
             }
             catch
@@ -774,6 +784,12 @@ namespace ATKINSMEC
             // 0 L/s until the fixtures are counted or typed
             public List<string> NoUnits = new List<string>();
 
+            // Rooms given the occupancy chosen in Levels and rooms (Chosen)
+            public int Chosen;
+
+            // ...and the categories chosen that the sheet's list has not got
+            public HashSet<string> ChosenMissing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             // Apartments given their bedrooms and occupants, and how many
             // people in all (Dwellings)
             public int Apartments;
@@ -869,11 +885,11 @@ namespace ATKINSMEC
                 Rule rule = RuleFor(room.Name, room.InDwelling, rules);
                 string key = Learned.Key(room.Name, room.InDwelling);
 
-                string fresh = Put(ws, row.Key, layout.FreshCategoryCol, freshList,
+                string fresh = Picked(room, CategoryFresh) ? null : Put(ws, row.Key, layout.FreshCategoryCol, freshList,
                                    Followed(learned == null ? null : learned.Fresh, key) ?? (rule == null ? null : rule.Fresh),
                                    filled);
 
-                string exhaust = Put(ws, row.Key, layout.ExhaustCategoryCol, exhaustList,
+                string exhaust = Picked(room, CategoryExhaust) ? null : Put(ws, row.Key, layout.ExhaustCategoryCol, exhaustList,
                                      Followed(learned == null ? null : learned.Exhaust, key) ?? (rule == null ? null : rule.Exhaust),
                                      filled);
 
@@ -884,7 +900,7 @@ namespace ATKINSMEC
                 if (rule != null && layout.ExhaustCategoryCol > 0 && Same(rule.Exhaust).Length > 0 &&
                     Same(ws.Cells[row.Key, layout.ExhaustCategoryCol].Text) == Same(rule.Exhaust))
                 {
-                    extras = Extras(ws, layout, row.Key, rule, useList);
+                    extras = Extras(ws, layout, row.Key, rule, useList, room);
 
                     if (extras.Length > 0)
                         filled.Extras++;
@@ -920,11 +936,11 @@ namespace ATKINSMEC
         // A rule's extras into the row's blank cells; said briefly, or ""
         private static string Extras(
             ExcelWorksheet ws, VENTSHEET.SheetLayout layout, int row, Rule rule,
-            List<string> useList)
+            List<string> useList, VENTTEMPLATE.Room room = null)
         {
             var said = new List<string>();
 
-            if (layout.UseCol > 0 && !string.IsNullOrWhiteSpace(rule.Use) && Blank(ws.Cells[row, layout.UseCol]))
+            if (layout.UseCol > 0 && !string.IsNullOrWhiteSpace(rule.Use) && Blank(ws.Cells[row, layout.UseCol]) && !Picked(room, UseField))
             {
                 string use = useList == null ? rule.Use.Trim() : Pick(rule.Use, useList);
 
@@ -935,13 +951,134 @@ namespace ATKINSMEC
                 }
             }
 
-            if (layout.UnitsCol > 0 && rule.Units > 0 && Blank(ws.Cells[row, layout.UnitsCol]))
+            if (layout.UnitsCol > 0 && rule.Units > 0 && Blank(ws.Cells[row, layout.UnitsCol]) && !Picked(room, UnitsField))
             {
                 ws.Cells[row, layout.UnitsCol].Value = rule.Units;
                 said.Add(rule.Units + " unit" + (rule.Units == 1 ? string.Empty : "s"));
             }
 
             return said.Count == 0 ? string.Empty : " (" + string.Join(", ", said) + ")";
+        }
+
+        // ==================================================
+        // The occupancy chosen in Levels and rooms
+        // ==================================================
+        //
+        // A NEW WORKBOOK OR WORKSHEET CARRIES IT (user, 2026-12-08:
+        // "occupancy category should be editable when using the addin
+        // without importing the excel sheet"): each room's choice
+        // (VENTTEMPLATE.Room.Occupancy) written into its row before the
+        // rules fill the blanks - a field chosen is never the rules' or
+        // Dwellings'. A category its list has not got is left out (#N/A
+        // across the row otherwise) and said. The update of an imported
+        // sheet never calls this: that sheet is not written with choices.
+
+        private const string CategoryFresh = "fresh-category";
+        private const string CategoryExhaust = "extract-category";
+        private const string UseField = "use";
+        private const string OccupantsField = "occupants";
+        private const string UnitsField = "units";
+
+        // The field was chosen - a value, or blank on purpose
+        private static bool Picked(VENTTEMPLATE.Room room, string field)
+        {
+            VENTARRANGE.RoomOccupancy chosen = room == null ? null : room.Occupancy;
+
+            if (chosen == null)
+                return false;
+
+            switch (field)
+            {
+                case CategoryFresh: return chosen.FreshCategory != null;
+                case CategoryExhaust: return chosen.ExhaustCategory != null;
+                case UseField: return chosen.Use != null;
+                case OccupantsField: return chosen.Occupants.HasValue;
+                case UnitsField: return chosen.Units.HasValue;
+                default: return false;
+            }
+        }
+
+        // Returns how many rooms took a choice
+        public static int Chosen(
+            ExcelWorksheet ws, VENTSHEET.SheetLayout layout,
+            IList<KeyValuePair<int, VENTTEMPLATE.Room>> rows, Filled filled)
+        {
+            if (rows == null || rows.Count == 0 || !rows.Any(r => r.Value != null && r.Value.Occupancy != null))
+                return 0;
+
+            int sample = rows[0].Key;
+
+            List<string> freshList = Choices(ws, layout.FreshCategoryCol, sample, false);
+            List<string> exhaustList = Choices(ws, layout.ExhaustCategoryCol, sample, true);
+            List<string> useList = layout.UseCol <= 0 ? null : ListAt(ws, layout.UseCol, sample) ?? Uses(ws.Workbook);
+
+            int rooms = 0;
+
+            foreach (KeyValuePair<int, VENTTEMPLATE.Room> row in rows)
+            {
+                VENTARRANGE.RoomOccupancy chosen = row.Value == null || row.Value.Keep ? null : row.Value.Occupancy;
+
+                if (chosen == null || chosen.IsEmpty)
+                    continue;
+
+                bool took = false;
+
+                took |= PutChosen(ws, row.Key, layout.FreshCategoryCol, chosen.FreshCategory, freshList, filled);
+                took |= PutChosen(ws, row.Key, layout.ExhaustCategoryCol, chosen.ExhaustCategory, exhaustList, filled);
+                took |= PutChosen(ws, row.Key, layout.UseCol, chosen.Use, useList, filled);
+                took |= PutChosen(ws, row.Key, layout.OccupantsCol, chosen.Occupants);
+                took |= PutChosen(ws, row.Key, layout.UnitsCol, chosen.Units);
+
+                if (took)
+                    rooms++;
+            }
+
+            filled.Chosen += rooms;
+
+            return rooms;
+        }
+
+        private static bool PutChosen(ExcelWorksheet ws, int row, int col, string text, List<string> choices, Filled filled)
+        {
+            if (col <= 0 || text == null)
+                return false;
+
+            object value = null;
+
+            if (text.Trim().Length > 0)
+            {
+                string picked = choices == null ? text.Trim() : Pick(text, choices);
+
+                if (picked == null)
+                {
+                    filled.ChosenMissing.Add(text.Trim());
+                    return false;
+                }
+
+                value = picked;
+            }
+
+            Overwrite(ws.Cells[row, col], value);
+
+            return true;
+        }
+
+        private static bool PutChosen(ExcelWorksheet ws, int row, int col, double? number)
+        {
+            if (col <= 0 || !number.HasValue)
+                return false;
+
+            Overwrite(ws.Cells[row, col], double.IsNaN(number.Value) ? null : (object)number.Value);
+
+            return true;
+        }
+
+        private static void Overwrite(ExcelRange cell, object value)
+        {
+            if (!string.IsNullOrEmpty(cell.Formula))
+                cell.Formula = null;
+
+            cell.Value = value;
         }
 
         private static bool Blank(ExcelRange cell)
@@ -1024,7 +1161,8 @@ namespace ATKINSMEC
 
                     foreach (var person in people)
                     {
-                        if (person.Key.Value.Keep || !Blank(ws.Cells[person.Key.Key, layout.OccupantsCol]))
+                        if (person.Key.Value.Keep || !Blank(ws.Cells[person.Key.Key, layout.OccupantsCol]) ||
+                            Picked(person.Key.Value, OccupantsField))
                             continue;
 
                         ws.Cells[person.Key.Key, layout.OccupantsCol].Value = person.Value;

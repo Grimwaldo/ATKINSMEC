@@ -373,7 +373,18 @@ plain status lines.
   then the rule's Use / Units into blank ones where the exhaust category
   is the rule's (`FromRules`, as `VENTOCCUPANCY.Fill`). **Occupancy as
   the sheet** clears the picked rooms'. NOTHING is written to the
-  workbook; the export does not use these choices.
+  imported workbook; an update does not use these choices. **With NO
+  SHEET imported the occupancy is still chosen** (user, 2026-12-08:
+  "should be editable when using the addin without importing the excel
+  sheet"): `FormulasFor` → `TemplateFormulas` (the office template's
+  lists, `Formulas.Blank` = a `NoSheet` row per room with the rules'
+  suggestions, no calculation); the window's `NoSheet` / `OccupancyRow`;
+  "(not set)" in the list, "Clear occupancy" for the side button; a
+  per-unit category does not force 1 unit. **A new workbook or added
+  worksheet writes every choice** (`VENTTEMPLATE.Room.Occupancy`, null on
+  an update; `VENTOCCUPANCY.Chosen` before `Fill`; a field chosen - blank
+  too - is never the rules' or `Dwellings`'; officetest
+  `OccupancyChosenTest`).
 - **New values** (`VENTWHATIF`, EPPlus, test officetest `WhatIfTests`):
   the main window opens a COPY of the imported workbook in memory (the
   file's bytes, `FileShare.ReadWrite`, never saved) with Levels and rooms

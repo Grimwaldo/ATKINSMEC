@@ -70,6 +70,21 @@ old tutorial (`tests/video/music.py` - no licence needed). Editing in
 Camtasia's timeline by clicking is slow and fiddly; the user trims
 pauses, or Claude does it if asked.
 
+## AUTOVENT: occupancy chosen with no sheet imported - 2026-12-08
+
+User: "occupancy category should be editable when using the addin
+without importing the excel sheet". Levels and rooms showed the
+Occupancy columns only with a sheet. Now, with none: the columns show,
+one click opens the office template's list (categories, use) or a number
+box; an untouched cell shows the rule's category grey; Occupancy from
+rules fills blanks; "Clear occupancy" undoes. No New values / Calculation
+without a sheet (nothing to calculate with). **Export → a new workbook (or
+a worksheet added) writes the choices** before the rules fill the
+blanks; an update of an imported sheet still never writes them.
+officetest 648 (OccupancyChosenTest, 7 checks; a mutation caught). Built
+2022 / 2025 / 2027 in the cloud. **The window is not run** (WPF, needs the
+PC: arrangeflowtest builds, not run) **and nothing in Revit.**
+
 ## INSULATOR: DUCT INSULATION renamed, pipes added - 2026-11-18 (night)
 
 User: "the duct insulation addin should be called insulator, and it

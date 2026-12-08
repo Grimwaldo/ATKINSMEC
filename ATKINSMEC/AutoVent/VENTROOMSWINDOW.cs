@@ -1041,6 +1041,27 @@ namespace ATKINSMEC
             return _sheet != null && key != null && _sheet.TryGetValue(key, out row) ? row : null;
         }
 
+        // NO SHEET IMPORTED, the occupancy chosen all the same (user,
+        // 2026-12-08: "occupancy category should be editable when using the
+        // addin without importing the excel sheet") - a blank row for each
+        // room, the office template's lists (the main window's Formulas.Blank)
+        private bool NoSheet
+        {
+            get { return _sheet == null && _formulas != null && _formulas.Blank != null; }
+        }
+
+        // A room's row for its occupancy: the sheet's, else - no sheet - its
+        // blank one
+        private VENTFLOWS.Sheet OccupancyRow(string key)
+        {
+            if (_sheet != null)
+                return SheetRow(key);
+
+            VENTFLOWS.Sheet row;
+
+            return NoSheet && key != null && _formulas.Blank.TryGetValue(key, out row) ? row : null;
+        }
+
         private bool On(string column)
         {
             return _columns.Contains(column);
@@ -1684,14 +1705,14 @@ namespace ATKINSMEC
 
             // The occupancy after the airflows - what is chosen beside what
             // it comes to, the airflows in sight on a laptop
-            if (sheet && On(VENTCOLUMNS.Categories))
+            if ((sheet || NoSheet) && On(VENTCOLUMNS.Categories))
             {
                 Add(OccupancyTag, "Occupancy", VENTFLOWS.FreshCategoryField, "Fresh category", CategoryWidth, "Occupancy category, Table 6-1 - click to change");
                 Add(OccupancyTag, "Occupancy", VENTFLOWS.ExhaustCategoryField, "Extract category", CategoryWidth, "Occupancy category, Table 6-4 - click to change");
                 Add(OccupancyTag, "Occupancy", VENTFLOWS.UseField, "Use", UseWidth, "Nature of use / operation - click to change");
             }
 
-            if (sheet && On(VENTCOLUMNS.People))
+            if ((sheet || NoSheet) && On(VENTCOLUMNS.People))
             {
                 Add(OccupancyTag, "Occupancy", VENTFLOWS.OccupantsField, "Occupants", PeopleWidth, "No. of occupants, N1 - click to change");
                 Add(OccupancyTag, "Occupancy", VENTFLOWS.UnitsField, "Units", PeopleWidth, "No. of units - click to change");
@@ -1797,6 +1818,9 @@ namespace ATKINSMEC
 
                 string tip;
                 GroupTips.TryGetValue(_shown[i].Group, out tip);
+
+                if (NoSheet && _shown[i].Group == "Occupancy")
+                    tip = "No sheet imported - click a cell; a new workbook export writes it";
 
                 groupCells.Children.Add(Head(_shown[i].Group, width, true, tip));
 
@@ -2348,7 +2372,7 @@ namespace ATKINSMEC
         // with what an export would fill it with. Clicked, chosen.
         private Border OccupancyCell(Column column, VENTARRANGE.Row row)
         {
-            VENTFLOWS.Sheet sheet = SheetRow(row.Key);
+            VENTFLOWS.Sheet sheet = OccupancyRow(row.Key);
             string field = column.Key;
 
             bool text = field == VENTFLOWS.FreshCategoryField || field == VENTFLOWS.ExhaustCategoryField || field == VENTFLOWS.UseField;
@@ -2379,7 +2403,7 @@ namespace ATKINSMEC
             {
                 cellText = Shown(mine.Length == 0 && text ? "(blank)" : mine, Accent);
                 cellText.FontWeight = FontWeights.SemiBold;
-                cellText.ToolTip = "Sheet: " + (own.Length == 0 ? "blank" : own);
+                cellText.ToolTip = sheet.NoSheet ? "Chosen here" : "Sheet: " + (own.Length == 0 ? "blank" : own);
 
                 cell = Cell(cellText, column.Width);
                 cell.Background = ChosenFill;
@@ -2394,7 +2418,7 @@ namespace ATKINSMEC
                 {
                     cellText = Shown(suggested, Faint);
                     cellText.FontStyle = FontStyles.Italic;
-                    cellText.ToolTip = "Blank in the sheet - an export fills in " + suggested;
+                    cellText.ToolTip = (sheet.NoSheet ? "Not set" : "Blank in the sheet") + " - an export fills in " + suggested;
                 }
                 else
                 {
@@ -3000,13 +3024,15 @@ namespace ATKINSMEC
         // for every picked room when this one is picked with others.
         private void BeginEdit(Line line, string field, Border cell)
         {
-            VENTFLOWS.Sheet sheet = SheetRow(line.Key);
+            VENTFLOWS.Sheet sheet = OccupancyRow(line.Key);
 
             if (sheet == null)
             {
                 _said.Text = "No row in the sheet for " + NumberOf(line.Key) + ".";
                 return;
             }
+
+            bool noSheet = sheet.NoSheet;
 
             List<string> keys = EditedKeys(line);
             string own = VENTFLOWS.SheetText(sheet, field);
@@ -3042,7 +3068,8 @@ namespace ATKINSMEC
                     BorderThickness = new Thickness(0),
                     Padding = new Thickness(4, 0, 6, 0),
                     VerticalContentAlignment = VerticalAlignment.Center,
-                    ToolTip = "Enter keeps it, Esc leaves it; empty is blank - the sheet has " + (own.Length == 0 ? "none" : own)
+                    ToolTip = noSheet ? "Enter keeps it, Esc leaves it; empty is not set"
+                                      : "Enter keeps it, Esc leaves it; empty is blank - the sheet has " + (own.Length == 0 ? "none" : own)
                 };
 
                 box.KeyDown += (s, e) =>
@@ -3088,15 +3115,22 @@ namespace ATKINSMEC
                 return item;
             }
 
-            combo.Items.Add(Item("As the sheet" + (own.Length == 0 ? " (blank)" : ": " + own), AsTheSheet, true));
-            combo.Items.Add(Item("(blank)", string.Empty, true));
+            // No sheet: "not set" - blank, an export fills it from the rules
+            if (noSheet)
+                combo.Items.Add(Item("(not set)", AsTheSheet, true));
+            else
+            {
+                combo.Items.Add(Item("As the sheet" + (own.Length == 0 ? " (blank)" : ": " + own), AsTheSheet, true));
+                combo.Items.Add(Item("(blank)", string.Empty, true));
+            }
 
             VENTARRANGE.RoomOccupancy chosen;
             _work.Occupancy.TryGetValue(line.Key, out chosen);
 
             string mine = VENTFLOWS.ChosenText(chosen, field);
 
-            ComboBoxItem current = mine == null ? (ComboBoxItem)combo.Items[0] : mine.Length == 0 ? (ComboBoxItem)combo.Items[1] : null;
+            ComboBoxItem current = mine == null || (noSheet && mine.Length == 0) ? (ComboBoxItem)combo.Items[0]
+                                 : mine.Length == 0 ? (ComboBoxItem)combo.Items[1] : null;
 
             foreach (string choice in choices ?? new List<string>())
             {
@@ -3175,7 +3209,7 @@ namespace ATKINSMEC
 
             foreach (string key in keys)
             {
-                VENTFLOWS.Sheet sheet = SheetRow(key);
+                VENTFLOWS.Sheet sheet = OccupancyRow(key);
 
                 if (sheet != null && VENTFLOWS.Choose(_work, key, field, text, sheet, _formulas == null ? null : _formulas.PerUnit))
                     kept++;
@@ -3264,7 +3298,7 @@ namespace ATKINSMEC
                            .ToList();
             }
 
-            int took = VENTFLOWS.FromRules(_work, keys, _sheet, _formulas);
+            int took = VENTFLOWS.FromRules(_work, keys, _sheet ?? (NoSheet ? _formulas.Blank : null), _formulas);
 
             if (took == 0)
             {
@@ -3290,7 +3324,7 @@ namespace ATKINSMEC
 
             Changed(null);
 
-            Say(keys.Count + " room(s) back to the sheet's occupancy.", Accent);
+            Say(keys.Count + (NoSheet ? " room(s) occupancy cleared." : " room(s) back to the sheet's occupancy."), Accent);
         }
 
         // EVERY ROW AS WIDE AS THE LIST, never narrower than its columns
@@ -3363,8 +3397,12 @@ namespace ATKINSMEC
             // The Sheet's air from the sheet, the new values from it too
             _write.IsEnabled = any && _sheet != null;
 
-            _fromRules.IsEnabled = _sheet != null;
+            _fromRules.IsEnabled = _sheet != null || NoSheet;
             _asSheet.IsEnabled = PickedKeys().Any(_work.Occupancy.ContainsKey);
+
+            // No sheet: nothing to go back to - the choice is cleared
+            _asSheet.Content = NoSheet ? "Clear occupancy" : "Occupancy as the sheet";
+            _asSheet.ToolTip = NoSheet ? "The picked rooms' occupancy cleared" : "The picked rooms' occupancy back to the sheet's";
         }
 
         // THE LINE UNDER THE LIST: what is ticked, and what was done to the

@@ -12,7 +12,8 @@ internal static class RepoPath
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
         {
-            string candidate = Path.Combine(dir.FullName, fromRoot);
+            // (a backslash is a folder on Windows only - the cloud runs Linux)
+            string candidate = Path.Combine(dir.FullName, fromRoot.Replace('\\', Path.DirectorySeparatorChar));
 
             if (File.Exists(candidate) || Directory.Exists(candidate))
                 return candidate;

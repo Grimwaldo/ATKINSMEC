@@ -66,6 +66,13 @@ namespace ATKINSMEC
             public string RuleExhaust;
             public string RuleUse;
             public double RuleUnits;
+
+            // NO SHEET IMPORTED (user, 2026-12-08: "occupancy category should
+            // be editable when using the addin without importing the excel
+            // sheet"): a blank row standing in for one, so a room's
+            // occupancy can still be chosen - and a new workbook exported
+            // with it (VENTOFFICE). Its suggestions are the rules' alone.
+            public bool NoSheet;
         }
 
         // ==================================================
@@ -138,6 +145,11 @@ namespace ATKINSMEC
             // The exhaust categories rated per unit (toilets, showers, the
             // kitchens - VENTOCCUPANCY.PerUnit's spelling); null: not known
             public HashSet<string> PerUnit;
+
+            // NO SHEET IMPORTED: a blank row for every room (Sheet.NoSheet),
+            // the lists the office template offers, nothing to calculate
+            // with (Calculate null); null with a sheet
+            public Dictionary<string, Sheet> Blank;
 
             public Func<IDictionary<string, VENTARRANGE.RoomOccupancy>, Dictionary<string, Calc>> Calculate;
         }
@@ -218,7 +230,9 @@ namespace ATKINSMEC
 
                     double units = chosen.Units ?? (sheet == null ? double.NaN : sheet.Units);
 
-                    if (!string.IsNullOrEmpty(value) && perUnit != null && perUnit.Contains(Key(value)) && double.IsNaN(units))
+                    // (no sheet: the export counts the fixtures, then the rule)
+                    if (!string.IsNullOrEmpty(value) && perUnit != null && perUnit.Contains(Key(value)) && double.IsNaN(units) &&
+                        (sheet == null || !sheet.NoSheet))
                         chosen.Units = 1;
 
                     break;
