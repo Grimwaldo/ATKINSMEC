@@ -617,6 +617,11 @@ Revit's US families). Room found by `GetRoomAtPoint` at the box middle,
 - Search: `Words` (incl. model names), headings kept with their rooms,
   moves step past rows showing (`Stepped`). Moves and drags stay in the
   row's level and container.
+- **Move up / Move down move EVERY row picked** (user, 2026-12-08: "when
+  selecting multiple rooms ... move them up together"): one step each,
+  in their order, each in its own level and container; one at the end
+  stays and the picks behind it close up; a picked container takes its
+  units as they stand. Dragging still moves one row.
 - Saved per model (`ungrouped`, `order`, `rename`, `merge`,
   `arrangelink`); link ids re-pointed by label (`Remap`, `Repointed`).
 - **Merge / Unmerge** (user, 2026-10-12: spaces on one FCU fed by one

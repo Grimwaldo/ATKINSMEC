@@ -692,29 +692,51 @@ namespace ATKINSMEC
         // showing that way: nothing moves.
         public static List<string> Stepped(IList<string> sequence, string key, int by, ICollection<string> shown)
         {
+            return Stepped(sequence, new List<string> { key }, by, shown);
+        }
+
+        // SEVERAL PICKED ROWS MOVE TOGETHER (user, 2026-12-08: "when
+        // selecting multiple rooms ... it should allow me to move them up
+        // together"): each one step as above, keeping their order. The one
+        // nearest the end moves first; one already there stays, and a picked
+        // row right behind a row that stayed stays too - so a gap between
+        // picks closes as they reach the end, and a block moves as a block.
+        public static List<string> Stepped(IList<string> sequence, ICollection<string> keys, int by, ICollection<string> shown)
+        {
             var list = (sequence ?? new List<string>()).ToList();
 
-            int at = list.IndexOf(key);
-
-            if (at < 0 || by == 0)
+            if (keys == null || keys.Count == 0 || by == 0)
                 return list;
 
             int step = by < 0 ? -1 : 1;
-            int next = at + step;
 
-            while (next >= 0 && next < list.Count && shown != null && !shown.Contains(list[next]))
-                next += step;
+            var picked = new HashSet<string>(keys.Where(k => k != null), StringComparer.Ordinal);
+            List<string> first = list.Where(picked.Contains).Distinct(StringComparer.Ordinal).ToList();
 
-            if (next < 0 || next >= list.Count)
-                return list;
+            if (step > 0)
+                first.Reverse();
 
-            string past = list[next];
+            foreach (string key in first)
+            {
+                int at = list.IndexOf(key);
+                int next = at + step;
 
-            list.RemoveAt(at);
+                while (next >= 0 && next < list.Count && shown != null && !shown.Contains(list[next]))
+                    next += step;
 
-            int to = list.IndexOf(past);
+                // A picked row in the way has stayed: one that moved went
+                // past an unpicked row, which now stands between
+                if (next < 0 || next >= list.Count || picked.Contains(list[next]))
+                    continue;
 
-            list.Insert(step < 0 ? to : to + 1, key);
+                string past = list[next];
+
+                list.RemoveAt(at);
+
+                int to = list.IndexOf(past);
+
+                list.Insert(step < 0 ? to : to + 1, key);
+            }
 
             return list;
         }
