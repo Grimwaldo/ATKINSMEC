@@ -67,6 +67,10 @@ namespace ATKINSMEC
             // The apartment kitchen made per unit: rates and formulas changed
             public VENTOCCUPANCY.Kitchen Kitchen = new VENTOCCUPANCY.Kitchen();
 
+            // "Airflow for Balancing" made a % of the exhaust (VENTBALANCE),
+            // and the airflows found in it from before
+            public VENTBALANCE.Done Balance = new VENTBALANCE.Done();
+
             // One line per room added, changed or no longer in the model
             public List<string> Lines = new List<string>();
         }
@@ -418,6 +422,12 @@ namespace ATKINSMEC
             outcome.DwellingFixed = VENTOCCUPANCY.DwellingCheck(ws.Workbook, roomTemplate.FormulasR1C1);
             outcome.Kitchen = VENTOCCUPANCY.KitchenCheck(ws.Workbook, roomTemplate.FormulasR1C1);
 
+            // "Airflow for Balancing": a % of the exhaust that sets the
+            // fresh air. A sheet already made so: any room's fresh air reads it
+            bool percentSheet = rows.Any(o => o.Kind == Kind.Room && FreshReads(layout, o));
+            outcome.Balance = VENTBALANCE.Formulas(layout, roomTemplate.FormulasR1C1);
+            var balanceNotes = new List<KeyValuePair<int, string>>();
+
             List<Section> sections = Sections(rows, ticked);
 
             int tmplFirst = 0, tmplLast = 0;
@@ -648,6 +658,7 @@ namespace ATKINSMEC
                     case Make.Room:
                         VENTROWS.ApplyTemplate(ws, r, roomTemplate, lastCol);
                         Fill(ws, layout, r, p, roomTemplate, lastCol, keyCol, typedTotals, moved);
+                        Airflow(ws, layout, r, p, percentSheet, today, balanceNotes, outcome);
 
                         if (p.Old != null)
                             rowOf[p.Old] = r;
@@ -694,6 +705,10 @@ namespace ATKINSMEC
                     // a merge that cannot come back costs only its look
                 }
             }
+
+            // Typing 90 in a balancing cell gives 90 %
+            VENTBALANCE.Percent(ws, layout, roomRows.Select(k => k.Key));
+            VENTBALANCE.Unit(ws, layout, outcome.Balance);
 
             // ---- 7. apartments and merged rooms, as every export does
             outcome.Apartments = VENTROWS.Apartments(ws, layout, roomRows);
@@ -757,6 +772,15 @@ namespace ATKINSMEC
 
                 if (placed.Key.Cells[nameCol].Comment == null || placed.Key.Cells[nameCol].Author == Author)
                     AddComment(ws, placed.Value, nameCol, "Not in the model (" + today + ").", Author);
+            }
+
+            // An airflow taken out of "Airflow for Balancing": said on its
+            // cell, unless a note is there already. Not AUTOVENT's own
+            // author, or the next update would take it away as its own
+            foreach (KeyValuePair<int, string> note in balanceNotes)
+            {
+                if (ws.Cells[note.Key, layout.BalancingCol].Comment == null)
+                    AddComment(ws, note.Key, layout.BalancingCol, note.Value, BalanceAuthor);
             }
 
             // ---- 9. the summary tables' range, and the Total
@@ -1237,6 +1261,78 @@ namespace ATKINSMEC
 
             if (keyCol > 0 && !string.IsNullOrEmpty(room.Key))
                 ws.Cells[row, keyCol].Value = room.Key;
+        }
+
+        // ==================================================
+        // "Airflow for Balancing" - VENTBALANCE
+        // ==================================================
+
+        private const string BalanceAuthor = "AUTOVENT balancing";
+
+        // The row's fresh air formula takes the percentage already
+        private static bool FreshReads(VENTSHEET.SheetLayout layout, Old row)
+        {
+            return VENTBALANCE.Ready(layout) && layout.FreshAirCol < row.Cells.Length &&
+                   VENTBALANCE.Reads(layout, row.Cells[layout.FreshAirCol].R1C1);
+        }
+
+        // AN AIRFLOW IN "AIRFLOW FOR BALANCING" FROM BEFORE IT WAS A
+        // PERCENTAGE: not carried. 45 L/s would read as 4500 %, and the
+        // office's own =AA33*0.9 (the exhaust as 90 % of the fresh air)
+        // would go round in a circle with a fresh air that reads the cell.
+        // The cell is emptied and a note on it says what it was. A row is
+        // from before when its fresh air formula does not take the
+        // percentage; one with no formula there (typed over, or under a
+        // merged group's total) goes by the rest of the sheet.
+        private static void Airflow(
+            ExcelWorksheet ws, VENTSHEET.SheetLayout layout, int row, Planned p,
+            bool percentSheet, string today, List<KeyValuePair<int, string>> notes, Outcome outcome)
+        {
+            if (p.Old == null || !VENTBALANCE.Ready(layout) ||
+                Math.Max(layout.FreshAirCol, layout.BalancingCol) >= p.Old.Cells.Length)
+                return;
+
+            bool percent = p.Old.Cells[layout.FreshAirCol].R1C1 != null
+                ? FreshReads(layout, p.Old)
+                : percentSheet;
+
+            if (percent)
+                return;
+
+            ExcelRange cell = ws.Cells[row, layout.BalancingCol];
+            Cell kept = p.Old.Cells[layout.BalancingCol];
+
+            string was;
+
+            if (!string.IsNullOrEmpty(cell.Formula))
+            {
+                string value = kept.Value == null || kept.Value is ExcelErrorValue
+                    ? string.Empty
+                    : Convert.ToString(kept.Value, CultureInfo.InvariantCulture);
+
+                was = "=" + cell.Formula + (value.Length > 0 ? " (" + value + ")" : string.Empty);
+            }
+            else if (cell.Value != null && Convert.ToString(cell.Value, CultureInfo.InvariantCulture).Trim().Length > 0)
+            {
+                was = Convert.ToString(cell.Value, CultureInfo.InvariantCulture).Trim();
+            }
+            else
+            {
+                return;
+            }
+
+            cell.Formula = null;
+            cell.Value = null;
+
+            notes.Add(new KeyValuePair<int, string>(row,
+                "Was " + was + " l/s. Airflow for Balancing is a % of the room's exhaust now, " +
+                "setting its fresh air, so this was cleared (" + today + ")."));
+
+            string line = ((p.Room.Number ?? string.Empty) + " " + (p.Room.Name ?? string.Empty)).Trim() +
+                          ": airflow for balancing " + was + " cleared, kept in a note";
+
+            outcome.Balance.Moved.Add(line);
+            outcome.Lines.Add(line);
         }
 
         // The columns the model writes: the Space block, number, area,

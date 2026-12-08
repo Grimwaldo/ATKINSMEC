@@ -481,6 +481,28 @@ plain status lines.
   sheet is the office's own.
 - Round trip is the test: every output is read back through
   `VENTSHEET.excelsheet()` and calculated by EPPlus.
+- **"Airflow for Balancing" (AL) is a % OF THE ROOM'S EXHAUST** (user,
+  2026-12-08; `VENTBALANCE`, officetest `BalancingTests`): every export
+  and update rewrites the room template - fresh air used (AA) =
+  `IF(SUM(AL)>0,CEILING(SUM(AL)*SUM(AM),5),<the office's>)` (SUM, not N:
+  EPPlus makes N() of an empty cell #VALUE!), the total exhaust (AM) no
+  longer reads AL (its references made `""` and `Simplify`d; Over-ride Yes
+  = the air changes alone), no AL formula in the template, AL cells `0%`,
+  the unit under the heading `%`. Made once (`Reads`). A merged EXTRACT
+  group: each room's AA reads its own AM formula inline
+  (`OwnExhaust`, from `MergeAir`, before any sum). **An update does not
+  carry an AIRFLOW from before** (a row whose AA does not read AL yet; no
+  AA formula = the sheet's answer): emptied, a note on the cell (author
+  "AUTOVENT balancing", so the next update keeps it), a line in the log -
+  45 l/s would read 4500 %, the office's `=AA33*0.9` a circle. Levels
+  not ticked keep their old formulas. **The balancing air is the
+  SHEET'S ONLY** (asked; chose "sheet only"): `VENTSHEET` and
+  `VENTWHATIF.Read` take it off the fresh air read for a room
+  (`ForTerminals`: all of a room's own cell; a merged group's total less
+  each room's `CEILING(% x own exhaust, 5)`, a down-merged own exhaust
+  worked out with `ws.Calculate`), kept as `AirData.BalancingAir`; so no
+  terminal, endcap, Write or Sheet column gets it; the debug log says
+  `BALANCING ONLY`.
 
 ### Occupancy categories (`VENTOCCUPANCY`, `VENTOCCUPANCYDIALOG`)
 - User, 2026-10-14: fill the sheet's two "Occupancy Category" columns —
@@ -530,10 +552,10 @@ plain status lines.
   an imported workbook fills ITS empty row too (said in the log). It
   replaced an override (AK = Yes + AL 50, 10-15 to 10-19) the user had
   undone: no rule writes AK/AL any more; an old file's eighth field is
-  not read. `OverrideCol`/`BalancingCol` are still detected (a typed
-  balancing airflow keeps a row off the NoUnits list). **Two "balancing"
-  headings**: Y (outside air's alternate approach) and AL —
-  `BalancingCol` is the one AFTER the override column.
+  not read. `OverrideCol`/`BalancingCol` are still detected (AL is a %
+  of the exhaust since 2026-12-08 and keeps no row off the NoUnits list
+  - see Export). **Two "balancing" headings**: Y (outside air's alternate
+  approach) and AL — `BalancingCol` is the one AFTER the override column.
 - **Apartments' bedrooms and occupants** (`Dwellings`): "No of Bedrooms"
   (M, apartment's first row) = rooms named bedroom (`IsBedroom`);
   occupants N1 = bedrooms + 1, **2 in the master (else first) bedroom, 1

@@ -118,6 +118,10 @@ namespace ATKINSMEC
             // The apartment kitchen made per unit: rates and formulas changed
             public VENTOCCUPANCY.Kitchen Kitchen { get; set; } = new VENTOCCUPANCY.Kitchen();
 
+            // "Airflow for Balancing" made a % of the exhaust that sets the
+            // fresh air (VENTBALANCE)
+            public VENTBALANCE.Done Balance { get; set; } = new VENTBALANCE.Done();
+
             public List<string> Brought { get; } = new List<string>();
             public List<string> Notes { get; } = new List<string>();
         }
@@ -545,6 +549,10 @@ namespace ATKINSMEC
             // And its apartment kitchen, calculated as the private toilet is
             result.Kitchen = VENTOCCUPANCY.KitchenCheck(ws.Workbook, room.FormulasR1C1);
 
+            // And "Airflow for Balancing": a % of the room's exhaust that
+            // sets its fresh air, never the exhaust itself (VENTBALANCE)
+            result.Balance = VENTBALANCE.Formulas(layout, room.FormulasR1C1);
+
             // ---- 7. Clear the block --------------------------------
             foreach (string merged in ws.MergedCells.ToList())
             {
@@ -627,6 +635,10 @@ namespace ATKINSMEC
                         break;
                 }
             }
+
+            // Typing 90 in a balancing cell gives 90 %
+            VENTBALANCE.Percent(ws, layout, roomRows.Select(r => r.Key));
+            VENTBALANCE.Unit(ws, layout, result.Balance);
 
             // ---- 8b. Apartments, in the office's Tower-1 pattern -------
             result.Apartments = VENTROWS.Apartments(ws, layout, roomRows);
@@ -1679,6 +1691,9 @@ namespace ATKINSMEC
 
             if (r.Merged > 0)
                 sb.AppendLine("    " + r.Merged + " merged group(s): their fresh air, or extract, as one total");
+
+            if (r.Balance.Balancing.Length > 0)
+                sb.AppendLine("    " + VENTBALANCE.Said(r.Balance));
 
             foreach (string note in r.Notes)
             {

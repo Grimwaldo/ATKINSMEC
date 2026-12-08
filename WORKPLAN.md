@@ -1,5 +1,24 @@
 # Work plan — state and next steps
 
+## AUTOVENT: "Airflow for Balancing" a % of the exhaust - 2026-12-08
+
+User: "when user enters percentage value in that column it will
+automatically override the fresh air value for that room and that
+percentage value will be a percent of the exhaust air flow assigned ...
+this value shall not be assigned to any air terminals, its just an air
+balancing value for the space". Asked whether the balanced fresh air goes
+to the room's fresh air terminals: **"No, sheet only"**. `VENTBALANCE`:
+exports and updates make fresh air (AA) = CEILING(% x total exhaust (AM),
+5) where AL holds a %; AM no longer reads AL; AL formatted %; an update
+moves an old balancing AIRFLOW into a note on its cell. AUTOVENT reads
+the fresh air less that balancing air (terminals, endcaps, Write, Levels
+and rooms' Sheet / New values columns). officetest 659 (24 new, five
+mutations caught). Built 2022 / 2025 / 2027 and the AUTOVENT-only
+edition in the cloud. **Not run in Revit; the window not opened.** Open
+point: Levels and rooms' Sheet column shows the terminals' fresh air (0
+for a room balanced on its own), not the sheet's - a note there would
+need VENTROOMSWINDOW (PR 7 has it open).
+
 ## NEXT: an AUTOVENT video presentation, recorded in Camtasia with Revit open - planned 2026-10-07
 
 **The user wants a video of AUTOVENT working inside Revit, recorded with

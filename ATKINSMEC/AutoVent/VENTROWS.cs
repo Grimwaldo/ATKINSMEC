@@ -551,6 +551,31 @@ namespace ATKINSMEC
             VENTSHEET.SheetLayout layout,
             IList<KeyValuePair<int, VENTTEMPLATE.Room>> rows)
         {
+            // A room's fresh air may be a % of its own exhaust (VENTBALANCE).
+            // In an extract group that cell is about to hold the group's
+            // total, or nothing: the fresh air reads the room's own exhaust
+            // formula instead - before any sum is taken
+            if (layout.ExhaustAirCol > 0 && layout.FreshAirCol > 0)
+            {
+                for (int i = 0; i < rows.Count;)
+                {
+                    string group = rows[i].Value == null ? null : rows[i].Value.ExtractMerge;
+                    int j = i;
+
+                    while (!string.IsNullOrEmpty(group) && j + 1 < rows.Count &&
+                           rows[j + 1].Value != null && rows[j + 1].Value.ExtractMerge == group &&
+                           rows[j + 1].Key == rows[j].Key + 1)
+                    {
+                        j++;
+                    }
+
+                    for (int k = i; j > i && k <= j; k++)
+                        VENTBALANCE.OwnExhaust(ws, layout, rows[k].Key);
+
+                    i = j + 1;
+                }
+            }
+
             // Every group's sums worked out before any cell is emptied - one
             // column's formula may read another's
             var groups = new List<Tuple<int, int, int, string>>();

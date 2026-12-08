@@ -43,6 +43,7 @@
     <Compile Include="..\..\ATKINSMEC\AutoVent\VENTTEMPLATE.cs" />
     <Compile Include="..\..\ATKINSMEC\AutoVent\VENTROWS.cs" />
     <Compile Include="..\..\ATKINSMEC\AutoVent\VENTUPDATE.cs" />
+    <Compile Include="..\..\ATKINSMEC\AutoVent\VENTBALANCE.cs" />
     <Compile Include="..\Shared\RepoPath.cs" />
     <Page Include="..\..\ATKINSMEC\AutoVent\VENTWindow.xaml">
       <Link>VENTWindow.xaml</Link>
