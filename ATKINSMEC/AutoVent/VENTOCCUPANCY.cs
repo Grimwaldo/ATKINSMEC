@@ -904,11 +904,12 @@ namespace ATKINSMEC
                     filled.Given[said] = n + 1;
                 }
 
-                // Per fixture and still no fixtures: 0 L/s - said, not hidden
+                // Per fixture and still no fixtures: 0 L/s - said, not hidden.
+                // "Airflow for Balancing" gives no exhaust: a % of it now
+                // (VENTBALANCE)
                 if (layout.ExhaustCategoryCol > 0 &&
                     perUnit.Contains(Same(ws.Cells[row.Key, layout.ExhaustCategoryCol].Text)) &&
-                    (layout.UnitsCol <= 0 || Blank(ws.Cells[row.Key, layout.UnitsCol])) &&
-                    (layout.BalancingCol <= 0 || Blank(ws.Cells[row.Key, layout.BalancingCol])))
+                    (layout.UnitsCol <= 0 || Blank(ws.Cells[row.Key, layout.UnitsCol])))
                 {
                     filled.NoUnits.Add((room.Number + " " + room.Name).Trim());
                 }

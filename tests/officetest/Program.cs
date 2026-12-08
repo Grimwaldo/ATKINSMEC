@@ -62,6 +62,7 @@ internal static class Program
         TwinsTest(template);
         AddToOfficeTest(template);
         AddToBareTest(template);
+        BalancingTests(template);
         RefusalTests(template);
 
         Console.WriteLine();
@@ -2990,7 +2991,310 @@ internal static class Program
               "the column an R1C1 key points at");
     }
 
+    // ==================================================
+    // "Airflow for Balancing" - a % of the exhaust (VENTBALANCE)
+    // ==================================================
+
+    // USER, 2026-12-08: a percentage typed in "Airflow for Balancing"
+    // overrides the room's fresh air with that % of its exhaust - and is
+    // never an airflow a terminal is given
+    static void BalancingTests(byte[] template)
+    {
+        Console.WriteLine();
+        Console.WriteLine("== Airflow for Balancing: a % of the room's exhaust that sets its fresh air");
+
+        // ---- the office's own room formulas (Tower 2, row 15), R1C1 -
+        // the same offsets as in an export, the Room Number column being
+        // left of all of them
+        string officeFresh, officeExhaust;
+
+        using (var p = new ExcelPackage(new MemoryStream(template)))
+        {
+            ExcelWorksheet t2 = p.Workbook.Worksheets["Tower 2"];
+            officeFresh = t2.Cells["Z15"].FormulaR1C1;
+            officeExhaust = t2.Cells["AL15"].FormulaR1C1;
+        }
+
+        var shape = new VENTSHEET.SheetLayout { FreshAirCol = 27, BalancingCol = 38, ExhaustAirCol = 39 };
+        var f = new string[41];
+        f[27] = officeFresh;
+        f[39] = officeExhaust;
+        f[38] = "RC[-11]*0.9";
+
+        VENTBALANCE.Done made = VENTBALANCE.Formulas(shape, f);
+
+        Console.WriteLine("        exhaust: " + officeExhaust);
+        Console.WriteLine("            now: " + f[39]);
+        Console.WriteLine("        fresh now: " + f[27]);
+
+        Check(officeExhaust.Contains("RC[-1]") && !f[39].Contains("RC[-1]") && made.ExhaustFreed &&
+              f[39].Replace("_xlfn.", "").TrimStart('+') ==
+              "IF(AND(RC[-10]=\"\",RC[-3]=\"\"),\"\",IF(RC[-2]=\"Yes\",CEILING.MATH(RC[-3],5),CEILING.MATH(MAX(RC[-3],RC[-5]),5)))",
+              "the exhaust total no longer reads the balancing cell - and reads as if written without it");
+
+        Check(made.Fresh && f[27].StartsWith("IF(SUM(RC[11])>0,CEILING(SUM(RC[11])*SUM(RC[12]),5),") &&
+              f[27].EndsWith(officeFresh.TrimStart('+') + ")") && VENTBALANCE.Reads(shape, f[27]),
+              "the fresh air: the % of the exhaust first, the office's formula after it");
+
+        Check(f[38] == null, "no formula in the template's balancing cell - it is typed room by room");
+
+        string fresh1 = f[27], exhaust1 = f[39];
+        VENTBALANCE.Done again = VENTBALANCE.Formulas(shape, f);
+
+        Check(!again.Fresh && !again.ExhaustFreed && f[27] == fresh1 && f[39] == exhaust1,
+              "made once: a second export changes nothing");
+
+        Check(VENTBALANCE.Simplify("IF(\"\"=\"\",A1,B1)+IF(\"\"<>\"\",A1,B1)+AND(A1=1,\"\"=\"\")") == "A1+B1+AND(A1=1)" &&
+              VENTBALANCE.Simplify("CONCAT(\"IF(\"\"\"\"=\"\"\"\",1,2)\",COUNTIF(A1:A2,\"\"))") ==
+              "CONCAT(\"IF(\"\"\"\"=\"\"\"\",1,2)\",COUNTIF(A1:A2,\"\"))",
+              "worked out only where a reading was taken away - never in a string, never COUNTIF");
+
+        // ---- a new workbook
+        //   101 toilet: 10 ach -> 85 L/s exhaust; 80 % -> 68 -> 70 L/s fresh air
+        //   102 store: "Over-ride" Yes, no air changes, 90 % -> no exhaust
+        //       (an airflow 0.9 would have made it 5 L/s) and 0 fresh air
+        //   103 office: nothing typed in the cell - its alternate 30 L/s
+        //   104 + 105 WCs, one extract total: 25 L/s each, 100 % and 50 %
+        //       of their OWN exhaust -> 25 and 15, not 50 and 0
+        //   106 + 107, one fresh air total: the office's alternate 30 L/s and
+        //       the WC's 80 % of 25 = 20 -> 50 in the sheet, 30 to terminals
+        //   108 + 109, merged on both sides: 100 % of 108's own 25 and 109's
+        //       alternate 10 -> 35 in the sheet, 10 to terminals
+        VENTTEMPLATE.Room wc1 = Rm("9:4", "WC 1", "104", 5), wc2 = Rm("9:5", "WC 2", "105", 5);
+        wc1.ExtractMerge = wc2.ExtractMerge = "9:4";
+
+        VENTTEMPLATE.Room office2 = Rm("9:6", "OFFICE 2", "106", 20), wc3 = Rm("9:7", "WC 3", "107", 5);
+        office2.Merge = wc3.Merge = "9:6";
+
+        VENTTEMPLATE.Room wc4 = Rm("9:8", "WC 4", "108", 5), wc5 = Rm("9:9", "WC 5", "109", 5);
+        wc4.Merge = wc5.Merge = wc4.ExtractMerge = wc5.ExtractMerge = "9:8";
+
+        var levels = new List<VENTTEMPLATE.Level>
+        {
+            L("LEVEL 01", 0, Rm("9:1", "TOILET", "101", 10), Rm("9:2", "STORE", "102", 10),
+                             Rm("9:3", "OFFICE", "103", 20), wc1, wc2, office2, wc3, wc4, wc5)
+        };
+
+        string path = Path.Combine(Out, "balancing.xlsx");
+        string typed = Path.Combine(Out, "balancing-typed.xlsx");
+
+        VENTOFFICE.Result result = VENTOFFICE.NewWorkbook(template, Job("Vent", levels, null), path);
+
+        Check(result.Balance.Fresh && result.Balance.ExhaustFreed && VENTOFFICE.Describe(result).Contains("Airflow for Balancing (AL)"),
+              "the export made the room formulas, and its log says so");
+
+        using (var p = new ExcelPackage(new FileInfo(path)))
+        {
+            ExcelWorksheet ws = p.Workbook.Worksheets["Vent"];
+            VENTSHEET.SheetLayout layout = VENTSHEET.DetectLayout(ws, false);
+
+            int ach = Enumerable.Range(1, ws.Dimension.End.Column).First(c =>
+                Enumerable.Range(1, layout.HeaderEndRow).Any(r => ws.Cells[r, c].Text.Contains("Air Changes")));
+            int alternate = layout.FreshAirCol - 2;
+
+            Check(layout.BalancingCol == 38 && layout.FreshAirCol == 27 && layout.ExhaustAirCol == 39 &&
+                  ws.Cells[layout.HeaderEndRow, layout.BalancingCol].Text == "%" &&
+                  ws.Cells[RowOf(ws, layout, "101"), layout.BalancingCol].Style.Numberformat.Format == "0%",
+                  "Airflow for Balancing (" + Col(layout.BalancingCol) + ") says %, and its room cells are a percentage - heading row " +
+                  layout.HeaderEndRow + " '" + ws.Cells[layout.HeaderEndRow, layout.BalancingCol].Text + "'");
+
+            Check(ws.Cells[3, alternate].Text + ws.Cells[6, alternate].Text != "" &&
+                  string.Join(" ", Enumerable.Range(1, layout.HeaderEndRow).Select(r => ws.Cells[r, alternate].Text)).Contains("Alternate"),
+                  "(the alternate fresh air is " + Col(alternate) + ")");
+
+            void Put(string number, int col, object value) => ws.Cells[RowOf(ws, layout, number), col].Value = value;
+
+            Put("101", ach, 10d);
+            Put("101", layout.BalancingCol, 0.8);
+            Put("102", layout.OverrideCol, "Yes");
+            Put("102", layout.BalancingCol, 0.9);
+            Put("103", alternate, 30d);
+            Put("104", ach, 6d);
+            Put("105", ach, 6d);
+            Put("104", layout.BalancingCol, 1d);
+            Put("105", layout.BalancingCol, 0.5);
+            Put("106", alternate, 30d);
+            Put("107", ach, 6d);
+            Put("107", layout.BalancingCol, 0.8);
+            Put("108", ach, 6d);
+            Put("108", layout.BalancingCol, 1d);
+            Put("109", ach, 6d);
+            Put("109", alternate, 10d);
+
+            p.SaveAs(new FileInfo(typed));
+        }
+
+        using (var p = new ExcelPackage(new FileInfo(typed)))
+        {
+            ExcelWorksheet ws = p.Workbook.Worksheets["Vent"];
+            VENTSHEET.SheetLayout layout = VENTSHEET.DetectLayout(ws, false);
+
+            p.Workbook.Calculate();
+
+            string At(string number, int col) => ws.Cells[RowOf(ws, layout, number), col].Text;
+
+            Check(Val(ws, RowOf(ws, layout, "101"), layout.ExhaustAirCol) == 85 && At("101", layout.FreshAirCol) == "70",
+                  "80 % of the toilet's 85 L/s exhaust: 70 L/s fresh air - " + At("101", layout.FreshAirCol) + " / " + At("101", layout.ExhaustAirCol));
+
+            Check(At("102", layout.ExhaustAirCol) == "" && At("102", layout.FreshAirCol) == "0",
+                  "the store's 90 % is no exhaust (it was 5 L/s as an airflow) - '" + At("102", layout.ExhaustAirCol) + "', fresh '" + At("102", layout.FreshAirCol) + "'");
+
+            Check(At("103", layout.FreshAirCol) == "30",
+                  "nothing in the cell: the fresh air as before - " + At("103", layout.FreshAirCol));
+
+            Check(Val(ws, RowOf(ws, layout, "104"), layout.ExhaustAirCol) == 50 && At("105", layout.ExhaustAirCol) == "" &&
+                  At("104", layout.FreshAirCol) == "25" && At("105", layout.FreshAirCol) == "15",
+                  "one extract total of 50 L/s; each WC's fresh air a % of its OWN 25 - " +
+                  At("104", layout.FreshAirCol) + ", " + At("105", layout.FreshAirCol));
+
+            Check(At("106", layout.FreshAirCol) == "50" && At("108", layout.FreshAirCol) == "35" &&
+                  Val(ws, RowOf(ws, layout, "108"), layout.ExhaustAirCol) == 50,
+                  "merged fresh air: 30 + 80 % of 25 = 50; merged both sides: 100 % of 108's own 25 + 10 = 35 - " +
+                  At("106", layout.FreshAirCol) + ", " + At("108", layout.FreshAirCol));
+
+            p.Save();
+        }
+
+        // ---- read as AUTOVENT reads it for the terminals
+        VENTSHEET.sheetpath = typed;
+        VENTSHEET.sheetname = "Vent";
+
+        new VENTSHEET().excelsheet();
+
+        VENTSHEET.AirData Read(string number) => VENTSHEET.LoadedRows.First(r => r.Key.RoomNumber == number).Value;
+
+        // THE BALANCING AIR IS THE SHEET'S ONLY (the user's choice): the
+        // fresh air AUTOVENT gives the terminals leaves it out
+        Check(Read("101").FreshAir == 0 && Read("101").BalancingAir == 70 && Read("101").ExhaustAir == 85 &&
+              Read("102").FreshAir == 0 && Read("102").ExhaustAir == 0 && Read("103").FreshAir == 30 && Read("103").BalancingAir == 0,
+              "the terminals: no fresh air for the toilet (its 70 L/s is the sheet's), 85 extract; the store none; the office its 30 - " +
+              Read("101").FreshAir + " (" + Read("101").BalancingAir + ") / " + Read("101").ExhaustAir);
+
+        Check(Read("104").FreshAir == 0 && Read("105").FreshAir == 0 && Read("104").BalancingAir == 25 && Read("105").BalancingAir == 15,
+              "the two WCs on one extract: no fresh air to terminals - " + Read("104").BalancingAir + ", " + Read("105").BalancingAir);
+
+        Check(Read("106").FreshAir == 30 && Read("106").BalancingAir == 20 && Read("108").FreshAir == 10 && Read("108").BalancingAir == 25,
+              "a merged group's total less its rooms' balancing air: 50 - 20 = 30; 35 - 25 = 10 (108's own exhaust worked out) - " +
+              Read("106").FreshAir + ", " + Read("108").FreshAir);
+
+        // ...and so do Levels and rooms' New values (VENTWHATIF)
+        using (VENTWHATIF w = VENTWHATIF.Open(typed, "Vent", out string trouble))
+        {
+            int RowIn(string number) => VENTSHEET.LoadedRows.First(r => r.Key.RoomNumber == number).Value.Row;
+
+            Dictionary<int, VENTFLOWS.Calc> calc = w == null ? null : w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy>());
+
+            Check(calc != null && calc[RowIn("101")].Air.Fresh == 0 && calc[RowIn("103")].Air.Fresh == 30 &&
+                  calc[RowIn("106")].Air.Fresh == 30 && calc[RowIn("108")].Air.Fresh == 10,
+                  "New values leave it out too" + (trouble == null ? "" : " - " + trouble));
+        }
+
+        // ---- an update of a sheet from before: the cell held airflows
+        string oldPath = Path.Combine(Out, "balancing-old.xlsx");
+        string outPath = Path.Combine(Out, "balancing-updated.xlsx");
+        string againPath = Path.Combine(Out, "balancing-updated-again.xlsx");
+
+        using (var p = new ExcelPackage(new FileInfo(path)))
+        {
+            ExcelWorksheet ws = p.Workbook.Worksheets["Vent"];
+            VENTSHEET.SheetLayout layout = VENTSHEET.DetectLayout(ws, false);
+
+            int ach = Enumerable.Range(1, ws.Dimension.End.Column).First(c =>
+                Enumerable.Range(1, layout.HeaderEndRow).Any(r => ws.Cells[r, c].Text.Contains("Air Changes")));
+
+            foreach (string n in new[] { "101", "102", "103" })
+            {
+                int r = RowOf(ws, layout, n);
+                ws.Cells[r, layout.FreshAirCol].FormulaR1C1 = officeFresh;
+                ws.Cells[r, layout.ExhaustAirCol].FormulaR1C1 = officeExhaust;
+                ws.Cells[r, layout.BalancingCol].Style.Numberformat.Format = "General";
+                ws.Cells[r, ach].Value = 6d;
+            }
+
+            ws.Cells[layout.HeaderEndRow, layout.BalancingCol].Value = "l/s";
+
+            int r101 = RowOf(ws, layout, "101"), r102 = RowOf(ws, layout, "102");
+
+            ws.Cells[r101, layout.OverrideCol].Value = "Yes";
+            ws.Cells[r101, layout.BalancingCol].Value = 120d;
+            ws.Cells[r102, layout.OverrideCol].Value = "Yes";
+            ws.Cells[r102, layout.BalancingCol].Formula = ExcelCellAddress.GetColumnLetter(layout.FreshAirCol) + r102 + "*0.9";
+
+            p.Workbook.Calculate();
+
+            Check(Val(ws, r101, layout.ExhaustAirCol) == 120,
+                  "the old sheet: 101's airflow for balancing, 120 L/s, is its exhaust - " + ws.Cells[r101, layout.ExhaustAirCol].Text);
+
+            p.SaveAs(new FileInfo(oldPath));
+        }
+
+        var three = new List<VENTTEMPLATE.Level>
+        {
+            L("LEVEL 01", 0, Rm("9:1", "TOILET", "101", 10), Rm("9:2", "STORE", "102", 10), Rm("9:3", "OFFICE", "103", 20))
+        };
+
+        var ticked = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "LEVEL 01" };
+
+        VENTUPDATE.Outcome done = Update(oldPath, outPath, three, ticked, new List<string> { "LEVEL 01" });
+
+        Check(done.Balance.Fresh && done.Balance.ExhaustFreed && done.Balance.Moved.Count == 2 &&
+              done.Lines.Any(l => l.StartsWith("101 TOILET: airflow for balancing 120 cleared")),
+              "updated: the formulas made, both airflows taken out - " + string.Join(" | ", done.Balance.Moved));
+
+        using (var p = new ExcelPackage(new FileInfo(outPath)))
+        {
+            ExcelWorksheet ws = p.Workbook.Worksheets["Vent"];
+            VENTSHEET.SheetLayout layout = VENTSHEET.DetectLayout(ws, false);
+
+            int r101 = RowOf(ws, layout, "101"), r102 = RowOf(ws, layout, "102");
+
+            Check(ws.Cells[r101, layout.BalancingCol].Value == null && string.IsNullOrEmpty(ws.Cells[r102, layout.BalancingCol].Formula) &&
+                  ws.Cells[r101, layout.BalancingCol].Comment != null &&
+                  ws.Cells[r101, layout.BalancingCol].Comment.Text.StartsWith("Was 120 l/s") &&
+                  ws.Cells[r102, layout.BalancingCol].Comment != null &&
+                  ws.Cells[r102, layout.BalancingCol].Comment.Text.StartsWith("Was =" + Col(layout.FreshAirCol) + r102 + "*0.9"),
+                  "each cell emptied, a note saying what it was: '" + ws.Cells[r102, layout.BalancingCol].Comment?.Text + "'");
+
+            Check(ws.Cells[layout.HeaderEndRow, layout.BalancingCol].Text == "%" &&
+                  ws.Cells[r101, layout.BalancingCol].Style.Numberformat.Format == "0%",
+                  "the unit says % now, the cells are a percentage");
+
+            p.Workbook.Calculate();
+
+            Check(Val(ws, r101, layout.ExhaustAirCol) == 50 && Val(ws, r102, layout.ExhaustAirCol) == 50 &&
+                  ws.Cells[r102, layout.FreshAirCol].Text == "",
+                  "no circle: 101 and 102 exhaust their air changes, 50 L/s - " + ws.Cells[r101, layout.ExhaustAirCol].Text + ", " +
+                  ws.Cells[r102, layout.ExhaustAirCol].Text);
+
+            ws.Cells[RowOf(ws, layout, "103"), layout.BalancingCol].Value = 0.5;
+            p.Save();
+        }
+
+        done = Update(outPath, againPath, three, ticked, new List<string> { "LEVEL 01" });
+
+        using (var p = new ExcelPackage(new FileInfo(againPath)))
+        {
+            ExcelWorksheet ws = p.Workbook.Worksheets["Vent"];
+            VENTSHEET.SheetLayout layout = VENTSHEET.DetectLayout(ws, false);
+
+            int r101 = RowOf(ws, layout, "101"), r103 = RowOf(ws, layout, "103");
+
+            p.Workbook.Calculate();
+
+            Check(!done.Balance.Fresh && !done.Balance.ExhaustFreed && done.Balance.Moved.Count == 0 &&
+                  ws.Cells[r103, layout.BalancingCol].Value is double v && v == 0.5 &&
+                  ws.Cells[r103, layout.FreshAirCol].Text == "50",
+                  "updated again: nothing made twice, 103's 50 % kept - 50 % of its 100 L/s: " + ws.Cells[r103, layout.FreshAirCol].Text);
+
+            Check(ws.Cells[r101, layout.BalancingCol].Comment != null &&
+                  ws.Cells[r101, layout.BalancingCol].Comment.Text.StartsWith("Was 120 l/s"),
+                  "...and the note on 101 still there");
+        }
+    }
+
     static int Split(double v) => double.IsNaN(v) || v < 0 ? 0 : (int)v;
+
+    static double Val(ExcelWorksheet ws, int row, int col) => ws.Cells[row, col].Value is double d ? d : -1;
 
     static string Col(int c) => c <= 0 ? "-" : ExcelCellAddress.GetColumnLetter(c);
 
