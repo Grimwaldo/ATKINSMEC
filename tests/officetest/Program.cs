@@ -56,6 +56,7 @@ internal static class Program
         UpdateMergedTest(template);
         OccupancyRuleTests(template);
         OccupancyExportTest(template);
+        OccupancyChosenTest(template);
         WhatIfTests();
         OccupancyUpdateTest(template);
         KitchenUpdateTest(template);
@@ -1288,6 +1289,113 @@ internal static class Program
         VENTOCCUPANCY.Forget(path);
 
         Check(!File.Exists(path) && VENTOCCUPANCY.Load(path).Count == rules.Count, "Reset: the built-in rules again");
+    }
+
+    // THE OCCUPANCY CHOSEN IN LEVELS AND ROOMS, INTO A NEW WORKBOOK (user,
+    // 2026-12-08: "occupancy category should be editable when using the
+    // addin without importing the excel sheet"): written before the rules;
+    // a field chosen - blank on purpose too - is never the rules'
+    static void OccupancyChosenTest(byte[] template)
+    {
+        Console.WriteLine();
+        Console.WriteLine("== occupancy chosen in Levels and rooms: into a new sheet, before the rules");
+
+        // What the window offers with no sheet (VENTOCCUPANCY.TemplateChoices
+        // reads these from the embedded template, which this harness has not)
+        List<string> freshList, exhaustList;
+        HashSet<string> perUnit;
+
+        using (var t = new ExcelPackage(new MemoryStream(template)))
+        {
+            freshList = VENTOCCUPANCY.Table(t.Workbook, false) ?? new List<string>();
+            exhaustList = VENTOCCUPANCY.Table(t.Workbook, true) ?? new List<string>();
+            perUnit = VENTOCCUPANCY.PerUnit(t.Workbook) ?? new HashSet<string>();
+        }
+
+        Check(freshList.Count > 5 && exhaustList.Count > 5 && perUnit.Count > 0,
+              $"the template's lists, for a room with no sheet: {freshList.Count} / {exhaustList.Count}, {perUnit.Count} per unit");
+
+        // The window with no sheet: a blank row per room (VENTFLOWS.Sheet
+        // NoSheet) - a choice kept, the rules' suggestion taken by "from
+        // rules", and a per-unit category NOT given 1 unit (the export
+        // counts the fixtures)
+        var work = new VENTARRANGE.Arrangement();
+        var blank = new Dictionary<string, VENTFLOWS.Sheet>
+        {
+            ["1:1"] = new VENTFLOWS.Sheet { NoSheet = true, FreshSuggested = "Office Space" },
+            ["1:2"] = new VENTFLOWS.Sheet { NoSheet = true }
+        };
+        string perUnitCategory = exhaustList.First(c => perUnit.Contains(c.ToLowerInvariant().Trim()) || c.StartsWith("Toilets - private"));
+
+        Check(VENTFLOWS.Choose(work, "1:2", VENTFLOWS.ExhaustCategoryField, perUnitCategory, blank["1:2"], perUnit) &&
+              work.Occupancy["1:2"].ExhaustCategory == perUnitCategory && !work.Occupancy["1:2"].Units.HasValue,
+              "no sheet: a per-unit exhaust chosen, no unit forced on it - " + perUnitCategory);
+        Check(VENTFLOWS.FromRules(work, new[] { "1:1", "1:2" }, blank, new VENTFLOWS.Formulas { FreshChoices = freshList }) == 1 &&
+              work.Occupancy["1:1"].FreshCategory == "Office Space",
+              "no sheet: from rules gives the blank room the rule's category");
+        Check(VENTFLOWS.Choose(work, "1:1", VENTFLOWS.FreshCategoryField, null, blank["1:1"]) && !work.Occupancy.ContainsKey("1:1"),
+              "no sheet: (not set) clears the choice");
+
+        string meeting = freshList.First(c => c != "Office Space" && c != "Dwelling Unit" && c != "Common Corridors");
+
+        VENTTEMPLATE.Room office = R("OFFICE", "501", 40, 3);
+        office.Occupancy = new VENTARRANGE.RoomOccupancy { FreshCategory = meeting.ToUpperInvariant() };
+
+        VENTTEMPLATE.Room lobby = R("LIFT LOBBY", "502", 12, 3);
+        lobby.Occupancy = new VENTARRANGE.RoomOccupancy { Occupants = 7 };
+
+        VENTTEMPLATE.Room toilet = R("GENTS TOILET", "503", 10, 3);
+        toilet.Occupancy = new VENTARRANGE.RoomOccupancy { ExhaustCategory = "", Units = 3 };
+
+        VENTTEMPLATE.Room plant = R("PLANT", "504", 20, 3);
+        plant.Occupancy = new VENTARRANGE.RoomOccupancy { FreshCategory = "Not A Category" };
+
+        VENTTEMPLATE.Room kept = R("OFFICE", "505", 20, 3);
+        kept.Keep = true;
+        kept.Occupancy = new VENTARRANGE.RoomOccupancy { FreshCategory = meeting };
+
+        var levels = new List<VENTTEMPLATE.Level> { L("LEVEL 05", 0, office, lobby, toilet, plant, kept, R("OFFICE", "506", 30, 3)) };
+
+        VENTOFFICE.Job job = Job("Chosen", levels, null);
+        job.Occupancy = VENTOCCUPANCY.Defaults();
+
+        string path = Path.Combine(Out, "occupancy-chosen.xlsx");
+
+        VENTOFFICE.Result result = VENTOFFICE.NewWorkbook(template, job, path);
+
+        Check(result.Occupancy.Chosen == 3, "3 rooms took their choice (the unknown category and the unticked room did not): " + result.Occupancy.Chosen);
+        Check(result.Occupancy.ChosenMissing.Contains("Not A Category"), "a chosen category the list has not got is said");
+
+        using (var p = new ExcelPackage(new FileInfo(path)))
+        {
+            ExcelWorksheet ws = p.Workbook.Worksheets["Chosen"];
+            VENTSHEET.SheetLayout layout = VENTSHEET.DetectLayout(ws, false);
+
+            string Text(string number, int col) => ws.Cells[RowOf(ws, layout, number), col].Text;
+
+            Check(Text("501", layout.FreshCategoryCol) == meeting,
+                  "the office's outside air is the one chosen, in the list's spelling, not the rule's: " + Text("501", layout.FreshCategoryCol));
+            Check(Text("506", layout.FreshCategoryCol) == "Office Space", "a room with nothing chosen still takes the rule's");
+            Check(Text("502", layout.OccupantsCol) == "7", "occupants chosen: " + Text("502", layout.OccupantsCol));
+            Check(Text("503", layout.ExhaustCategoryCol) == "" && Text("503", layout.UnitsCol) == "3",
+                  "exhaust chosen blank stays blank - the rule does not fill it; units chosen: " +
+                  Text("503", layout.ExhaustCategoryCol) + " / " + Text("503", layout.UnitsCol));
+            Check(Text("504", layout.FreshCategoryCol) == "", "an unknown category is not written");
+            Check(Text("505", layout.FreshCategoryCol) == "", "an unticked room's choice is not written (REVITEXPORT leaves it out anyway)");
+
+            p.Workbook.Calculate();
+
+            int row = RowOf(ws, layout, "501");
+            var errors = new List<string>();
+
+            for (int c = 1; c <= ws.Dimension.End.Column; c++)
+            {
+                if (ws.Cells[row, c].Value is ExcelErrorValue e && e.ToString() != "#DIV/0!")
+                    errors.Add(Col(c) + " " + e.ToString());
+            }
+
+            Check(errors.Count == 0, "the chosen category calculates" + (errors.Count == 0 ? "" : ": " + string.Join(", ", errors)));
+        }
     }
 
     static void OccupancyExportTest(byte[] template)

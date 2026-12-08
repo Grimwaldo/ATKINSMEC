@@ -61,6 +61,12 @@ namespace ATKINSMEC
             // It stands in an apartment - grouped under it or not. What
             // its occupancy category is guessed by (VENTOCCUPANCY).
             public bool InDwelling { get; set; }
+
+            // ITS OCCUPANCY AS CHOSEN in Levels and rooms (VENTARRANGE) -
+            // written into a new workbook or worksheet before the rules
+            // fill the blanks (VENTOCCUPANCY.Chosen); null on an update,
+            // which never writes the choices into the imported sheet
+            public VENTARRANGE.RoomOccupancy Occupancy { get; set; }
         }
 
         // Rooms by number - numerically where both are numbers - then by
