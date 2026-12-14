@@ -44,6 +44,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build-all.ps1          # all
 powershell -NoProfile -ExecutionPolicy Bypass -File build-installer.ps1    # installer/output/
 ```
 
+- **`Rebuild.cmd`** (repo root; user, 2026-12-14: "a file that i can use
+  to rebuild the addin every time there is a modification") - the one to
+  double-click. Runs `tools\rebuild.ps1`: waits for Revit to close (C
+  carries on, Q stops), `tools\sync.ps1` (else builds what is here and
+  says so), builds the six versions (= deploys), hash-checks each
+  installed Revit, then `build-installer.ps1 -SkipBuild` and a dated
+  copy `AtkinsMEPToolkit-Setup-<yyyy-MM-dd>.exe`. Stops at the first
+  failure, showing only the `error XX123` lines; everything in
+  `%AppData%\ATKINSMEC\ATKINSMEC_rebuild_log.txt`. `-NoSync`,
+  `-NoInstaller`. Windows PowerShell 5.1: keep it ASCII.
+
 - **Close Revit before building.** The deploy (`DeployToRevit`, to
   `%AppData%\Autodesk\Revit\Addins\<ver>\`) skips a locked DLL with only a
   warning. **Verify with a hash, never the build result:**

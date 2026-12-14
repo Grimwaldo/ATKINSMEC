@@ -1,18 +1,16 @@
 # Work plan — state and next steps
 
-## AUTOVENT: remove the attached workbook - 2026-12-14
+## Rebuild.cmd - one double-click to rebuild after a change - 2026-12-14
 
-User: "put an option to remove attached excel sheet in the autovent
-addin". **Remove** beside Open workbook... (shown while one is open, or
-remembered and not found): asks "Remove <name> from AUTOVENT? The file is
-not deleted.", then no sheet - Levels and rooms on the office template's
-occupancy lists, the export on a new workbook - and the workbook
-forgotten for this model. Found on the way: the terminals' read
-(REVITROOMS, Mode.Survey) left an empty `VENTSHEET.LoadedRows` with no
-workbook, so the first change after Levels and rooms opened read as a
-sheet of no rooms and the no-sheet occupancy (PR 7) went; `SheetRowsOf`
-now wants the sheet READ. Built 2022 / 2025 / 2027, the AUTOVENT-only
-edition and ventpreview in the cloud. **Not rendered, not run in Revit.**
+User: "is there a file that i can use to rebuild the addin every time
+there is a modification instead of asking you every time to rebuild it?"
+`build-all.ps1` / `build-installer.ps1` existed but need a PowerShell
+command line. **`Rebuild.cmd`** at the root runs `tools\rebuild.ps1`
+(see CLAUDE.md, Build). Run end to end in the cloud with PowerShell 7 on
+Linux: all six built, deploy hash-checked, installer + dated copy made;
+and every failure path (sync offline, a compile error, Revit open with C
+and Q, a version not updated, the installer failing) on a throwaway
+copy. **Not yet run on the PC** (Windows PowerShell 5.1, double-click).
 
 ## AUTOVENT: "Airflow for Balancing" a % of the exhaust - 2026-12-08
 
