@@ -236,6 +236,9 @@ namespace ATKINSMEC
 
             TxtSheetPath.Text = "5232535 - Ventilation Schedule Rev C.xlsx";
 
+            // A workbook open: Remove shows beside it (Gate)
+            BtnRemoveSheet.Visibility = System.Windows.Visibility.Visible;
+
             CboWorksheet.IsEnabled = true;
             CboWorksheet.Items.Add("MLCP");
             CboWorksheet.Items.Add("OFFICES");
@@ -317,6 +320,7 @@ namespace ATKINSMEC
         private void BtnFreshTypes_Click(object sender, RoutedEventArgs e) { }
         private void BtnExtractTypes_Click(object sender, RoutedEventArgs e) { }
         private void BtnImport_Click(object sender, RoutedEventArgs e) { }
+        private void BtnRemoveSheet_Click(object sender, RoutedEventArgs e) { }
         private void CboWorksheet_SelectionChanged(
             object sender, SelectionChangedEventArgs e) { }
         private void TabActions_SelectionChanged(

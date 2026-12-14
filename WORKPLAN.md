@@ -1,5 +1,19 @@
 # Work plan — state and next steps
 
+## AUTOVENT: remove the attached workbook - 2026-12-14
+
+User: "put an option to remove attached excel sheet in the autovent
+addin". **Remove** beside Open workbook... (shown while one is open, or
+remembered and not found): asks "Remove <name> from AUTOVENT? The file is
+not deleted.", then no sheet - Levels and rooms on the office template's
+occupancy lists, the export on a new workbook - and the workbook
+forgotten for this model. Found on the way: the terminals' read
+(REVITROOMS, Mode.Survey) left an empty `VENTSHEET.LoadedRows` with no
+workbook, so the first change after Levels and rooms opened read as a
+sheet of no rooms and the no-sheet occupancy (PR 7) went; `SheetRowsOf`
+now wants the sheet READ. Built 2022 / 2025 / 2027, the AUTOVENT-only
+edition and ventpreview in the cloud. **Not rendered, not run in Revit.**
+
 ## AUTOVENT: "Airflow for Balancing" a % of the exhaust - 2026-12-08
 
 User: "when user enters percentage value in that column it will

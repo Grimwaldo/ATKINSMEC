@@ -199,6 +199,15 @@ plain status lines.
   export way / sheet / new name, the merges. Room ticks save through
   `SaveSoon` (one write per level tick, not per room); the text boxes on
   `LostFocus`; `OnClosed` saves the rest.
+- **Remove** (user, 2026-12-14: "an option to remove attached excel
+  sheet"), beside Open workbook..., shown while a workbook is open or
+  remembered (a missing one reads "<name> (not opened)"): asks, then
+  back to NO SHEET as a model never given one, the file untouched. It
+  clears `_saved.Workbook` / `Worksheet` / `ExportSheet` first - `Capture`
+  keeps the remembered workbook while none is open. **No sheet =
+  `SheetRowsOf` null**: `LoadedData`, `LoadedRows` AND `sheetpath` - the
+  terminals' read leaves an EMPTY `LoadedRows` with no workbook, which
+  read as a sheet of no rooms and lost the no-sheet occupancy.
 
 ### Airflow write
 - Fresh/extract system types: ticked in `VENTSYSTEMDIALOG`, one per
