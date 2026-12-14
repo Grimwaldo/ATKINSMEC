@@ -330,6 +330,13 @@ namespace ATKINSMEC
             if (done.Merged > 0)
                 report.AppendLine(done.Merged + " merged group(s): their fresh air, or extract, as one total.");
 
+            if (done.Balance.Balancing.Length > 0)
+                report.AppendLine(VENTBALANCE.Said(done.Balance));
+
+            if (done.Balance.Moved.Count > 0)
+                report.AppendLine(done.Balance.Moved.Count + " airflow(s) found in it from before were cleared, " +
+                                  "each kept in a note on its cell (listed above).");
+
             report.AppendLine();
             report.Append("Saved to: " + TargetPath);
 

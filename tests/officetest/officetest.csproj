@@ -24,5 +24,6 @@
     <Compile Include="..\..\ATKINSMEC\AutoVent\VENTWHATIF.cs" />
     <Compile Include="..\..\ATKINSMEC\AutoVent\VENTFLOWS.cs" />
     <Compile Include="..\..\ATKINSMEC\AutoVent\VENTFCUCHECK.cs" />
+    <Compile Include="..\..\ATKINSMEC\AutoVent\VENTBALANCE.cs" />
   </ItemGroup>
 </Project>

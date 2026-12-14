@@ -131,7 +131,8 @@ namespace ATKINSMEC
 
             foreach (var rec in ventilationData)
             {
-                L($"  EXCEL '{rec.Key.SpaceName}' | '{rec.Key.RoomNumber}' | '{rec.Key.Level}' | Fresh={rec.Value.FreshAir} | Exhaust={rec.Value.ExhaustAir}");
+                L($"  EXCEL '{rec.Key.SpaceName}' | '{rec.Key.RoomNumber}' | '{rec.Key.Level}' | Fresh={rec.Value.FreshAir} | Exhaust={rec.Value.ExhaustAir}" +
+                  (rec.Value.BalancingAir > 0 ? $" | BALANCING ONLY {rec.Value.BalancingAir} l/s fresh air - the sheet's, no terminal's" : string.Empty));
             }
 
             List<long> selectedLinkIds =
