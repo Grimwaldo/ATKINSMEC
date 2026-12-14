@@ -1,5 +1,17 @@
 # Work plan — state and next steps
 
+## Rebuild.cmd - one double-click to rebuild after a change - 2026-12-14
+
+User: "is there a file that i can use to rebuild the addin every time
+there is a modification instead of asking you every time to rebuild it?"
+`build-all.ps1` / `build-installer.ps1` existed but need a PowerShell
+command line. **`Rebuild.cmd`** at the root runs `tools\rebuild.ps1`
+(see CLAUDE.md, Build). Run end to end in the cloud with PowerShell 7 on
+Linux: all six built, deploy hash-checked, installer + dated copy made;
+and every failure path (sync offline, a compile error, Revit open with C
+and Q, a version not updated, the installer failing) on a throwaway
+copy. **Not yet run on the PC** (Windows PowerShell 5.1, double-click).
+
 ## AUTOVENT: "Airflow for Balancing" a % of the exhaust - 2026-12-08
 
 User: "when user enters percentage value in that column it will
