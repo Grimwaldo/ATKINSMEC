@@ -522,7 +522,7 @@ internal static class Program
                     VENTARRANGE.RoomOccupancy mine;
                     chosen.TryGetValue(row.Key, out mine);
 
-                    var one = new VENTFLOWS.Calc { Air = row.Value.Air.Copy() };
+                    var one = new VENTFLOWS.Calc { Air = row.Value.Air.Copy(), Balancing = row.Value.Balancing };
                     one.Cells[20] = "17";
 
                     if (mine != null)
@@ -648,7 +648,7 @@ internal static class Program
 
             Check("headed: the occupancy, the new values - Fresh air, Exhaust air - and the calculation's own column",
                 heads.Contains("Occupancy") && heads.Contains("New values") && heads.Contains("Fresh air") && heads.Contains("Exhaust air") &&
-                heads.Contains("Calculation") && heads.Contains("Total Outside Air") && heads.Contains("T · l/s") && _calculated > 0);
+                heads.Contains("Sheet columns") && heads.Contains("Total Outside Air") && heads.Contains("T · l/s") && _calculated > 0);
 
             TextBlock[] lobbyNew = BlockOf(list, "1:2", "new");
 
@@ -880,6 +880,45 @@ internal static class Program
                   $"offset {sideways.HorizontalOffset:0}, {X(lastHead):0.#}/{X(lastCell):0.#}",
                 sideways.HorizontalOffset > 0 && Math.Abs(X(lastHead) - X(lastCell)) < 0.6 &&
                 System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(headGrid) == null);
+        });
+
+        // ---- A BALANCED ROOM (user, 2026-12-08: "Airflow for Balancing" a %
+        // of its exhaust, the sheet's only; 2026-12-14: "i cant see the
+        // airflow for balancing column in the levels and rooms window"):
+        // A2's bedroom, 15 L/s to its terminals and 10 balancing
+        Dictionary<string, VENTFLOWS.Sheet> balanced = Sheet();
+        balanced["2:3"].Balancing = 10;
+
+        Run(Make(Carrying(), rows: balanced, formulas: Formulas(balanced)), d =>
+        {
+            ListBox list = ListOf(d);
+            TextBlock sheetFresh = BlockOf(list, "2:3", "sheet")[0];
+            TextBlock newFresh = BlockOf(list, "2:3", "new")[0];
+
+            Check("headed: the sheet's other columns - " + string.Join(", ", HeadsShowing(d).Where(h => h.Contains("Sheet"))),
+                HeadsShowing(d).Contains("Sheet columns") && !HeadsShowing(d).Contains("Calculation"));
+
+            Check("a balanced room's Sheet fresh: the sheet's own 25, italic, its 10 of balancing air on hover - " +
+                  sheetFresh.Text + ", " + sheetFresh.ToolTip,
+                sheetFresh.Text == "25" && sheetFresh.FontStyle == FontStyles.Italic &&
+                "Balancing air 10 - the sheet's only; terminals 15".Equals(sheetFresh.ToolTip));
+
+            Check("...its New values the same, not changed - " + newFresh.Text,
+                newFresh.Text == "25" && newFresh.FontStyle == FontStyles.Italic && newFresh.FontWeight != FontWeights.SemiBold);
+
+            Check("...a room not balanced: as before", BlockOf(list, "1:2", "sheet")[0].Text == "30" &&
+                BlockOf(list, "1:2", "sheet")[0].FontStyle != FontStyles.Italic && BlockOf(list, "1:2", "sheet")[0].ToolTip == null);
+
+            Check("...not a difference for being balanced",
+                !((List<string>)Call(d, "Attention", Item(list, "2:3").Tag.GetType().GetField("Row").GetValue(Item(list, "2:3").Tag)))
+                    .Contains("new values differ from the sheet"));
+
+            Pick(list, "2:3");
+            Call(d, "WriteNow");
+
+            Check("...Write gives its terminals the 15, never the balancing air - " +
+                  (d.Writes != null && d.Writes.ContainsKey("2:3") ? VENTFLOWS.Say(d.Writes["2:3"].Fresh) : "nothing"),
+                d.Writes != null && Near(d.Writes["2:3"].Fresh, 15));
         });
     }
 

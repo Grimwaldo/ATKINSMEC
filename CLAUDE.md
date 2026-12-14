@@ -356,7 +356,7 @@ plain status lines.
   **Sheet** (m², Fresh, Extract - READ ONLY, always) | **New values**
   (Fresh air, Exhaust air) | **Model** (Fresh, Extract) | **Occupancy**
   (Fresh category, Extract category, Use, Occupants, Units) |
-  **Calculation**. The airflows beside the name, so they show on a
+  **Sheet columns**. The airflows beside the name, so they show on a
   laptop. Name + Notes never under 340 px: past that the list SCROLLS
   SIDEWAYS - every row's Width set to max(columns, viewport)
   (`ApplyWidths`, on the list's own `ScrollChanged`), the headings moved
@@ -418,11 +418,14 @@ plain status lines.
   `KitchenCheck` on every row) as an export would. Final air as the
   sheet's are read (blank = 0); an error (`#N/A` for a category the table
   has not got) shown in the cell. Amber where not the sheet's.
-  **Calculation** columns = the headed, unhidden columns after the Space
-  block (not those shown, `Columns`) that a FORMULA works out with
-  something in it on one of the rooms' rows (`ColumnsFor`, 2026-10-28 -
-  KIFAF 7: 23 → 12; height, bedrooms, balancing, remarks were typed or
-  empty all the way down); label = the lowest heading part that is not a
+  **Sheet columns** (was "Calculation") = EVERY headed, unhidden column
+  after the Space block not shown already (`VENTWHATIF.Columns`), typed
+  or empty ones too (user, 2026-12-14: "i cant see the airflow for
+  balancing column ... many columns from excel sheet are missing" - from
+  2026-10-28 only those a formula worked out showed, KIFAF 7: 12 of 23;
+  height, bedrooms, air changes, over-ride, balancing, remarks were left
+  out); none when no room has a row; a % right-aligned as a figure;
+  label = the lowest heading part that is not a
   unit, a sign-off ("Calc. by", initials, dates) or a formula written out
   ("Rp x N1 + Ra x A"; a bracketed one after a name left off), over two
   lines, letter + unit under it; amber where not the sheet's. Off in
@@ -430,7 +433,7 @@ plain status lines.
 - **Columns...** (`VENTCOLUMNS`, per PERSON in
   `%AppData%\ATKINSMEC\autovent_columns.txt`, each key on / off so a new
   one takes its default): Notes, Room m² m, Sheet m², Occupancy
-  categories + use, Occupants and units, Calculation columns; all on but
+  categories + use, Occupants and units, Sheet columns (key `calc`); all on but
   Sheet m². Tests point `VENTCOLUMNS.SettingsPath` at a temp file.
 - **Differences only** (beside the search; `Search.Apply`'s `keep`, both
   at once): a number used twice, model ≠ what Write would write, new
@@ -532,8 +535,12 @@ plain status lines.
   (`ForTerminals`: all of a room's own cell; a merged group's total less
   each room's `CEILING(% x own exhaust, 5)`, a down-merged own exhaust
   worked out with `ws.Calculate`), kept as `AirData.BalancingAir`; so no
-  terminal, endcap, Write or Sheet column gets it; the debug log says
-  `BALANCING ONLY`.
+  terminal, endcap or Write gets it; the debug log says `BALANCING
+  ONLY`. **Levels and rooms shows the sheet's own figure** (2026-12-14):
+  Sheet and New values Fresh = terminals' + balancing (`VENTFLOWS.Sheet.
+  Balancing`, `Calc.Balancing`), italic, "Balancing air X - the sheet's
+  only; terminals Y" on hover; amber / Differences only compare those
+  wholes; Model's amber and Write still the terminals' part.
 
 ### Occupancy categories (`VENTOCCUPANCY`, `VENTOCCUPANCYDIALOG`)
 - User, 2026-10-14: fill the sheet's two "Occupancy Category" columns —

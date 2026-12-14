@@ -1,5 +1,24 @@
 # Work plan — state and next steps
 
+## AUTOVENT: Levels and rooms shows every sheet column, Airflow for Balancing too - 2026-12-14
+
+User: "i cant see the airflow for balancing column in the levels and
+rooms window, also many columns from excel sheet are missing from the
+levels and rooms window". Since 2026-10-28 the calculation block showed
+only columns a formula works out (`VENTWHATIF.ColumnsFor`, now gone): 9
+of the office template's 23 were left out - Room Height, No of Bedrooms,
+Alternate approach (Y), % increment (Z), Room/Area served by unit, Air
+Changes Per hour, Over-ride, Airflow for Balancing, Remarks. Now every
+headed, unhidden column after the Space block that the window does not
+show already; the block is headed **Sheet columns** (Columns...: "Sheet
+columns", same key). A balanced room's Sheet / New values Fresh show the
+sheet's own figure (terminals' + balancing), italic, the split on hover;
+Write unchanged (terminals' part). officetest 673 (two mutations
+caught); arrangeflowtest has a new balanced-room block and ventpreview
+all 23 columns + a balanced toilet - both compiled, **NOT run (WPF,
+need the PC)**. Built 2022 / 2025 / 2027 + AUTOVENT-only. Not run in
+Revit. Still open: typing a % in the window (it shows the sheet's).
+
 ## Rebuild.cmd - one double-click to rebuild after a change - 2026-12-14
 
 User: "is there a file that i can use to rebuild the addin every time

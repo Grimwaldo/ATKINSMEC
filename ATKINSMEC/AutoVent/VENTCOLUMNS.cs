@@ -21,7 +21,7 @@ namespace ATKINSMEC
         public const string Categories = "category";  // the two occupancy categories and the nature of use
         public const string People = "people";        // occupants and units
         public const string SheetArea = "area";       // the sheet's m2
-        public const string Calculation = "calc";     // the sheet's other columns, worked out again
+        public const string Calculation = "calc";     // the sheet's other columns ("Sheet columns"), worked out again
 
         public class Choice
         {
@@ -37,7 +37,7 @@ namespace ATKINSMEC
             new Choice { Key = SheetArea, Label = "Sheet m²", ByDefault = false },
             new Choice { Key = Categories, Label = "Occupancy categories, use", ByDefault = true },
             new Choice { Key = People, Label = "Occupants and units", ByDefault = true },
-            new Choice { Key = Calculation, Label = "Calculation columns", ByDefault = true }
+            new Choice { Key = Calculation, Label = "Sheet columns", ByDefault = true }
         };
 
         public static HashSet<string> Defaults()

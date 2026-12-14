@@ -1670,30 +1670,35 @@ internal static class Program
                       label + ": the other columns, none shown already, labelled without the sign-off cells - " +
                       string.Join(" | ", columns.Select(c => c.Letter + " " + c.Label + (c.Units.Length > 0 ? " (" + c.Units + ")" : ""))));
 
-                // ---- only the calculation, for the rooms' own rows (user,
-                // 2026-10-28: "many columns are empty without headers"): a
-                // column a formula works out with something in it
-                List<int> roomRows = VENTSHEET.LoadedRows.Select(r => r.Value.Row).Where(r => r > 0).ToList();
-                List<VENTFLOWS.CalcColumn> worked = w.ColumnsFor(roomRows);
-
+                // ---- EVERY column, typed or empty too (user, 2026-12-14: "many
+                // columns from excel sheet are missing") - from 2026-10-28 to
+                // then only those a formula worked out
                 using (var p = new ExcelPackage(new FileInfo(path)))
                 {
                     ExcelWorksheet ws = p.Workbook.Worksheets["Occ"];
 
+                    List<int> roomRows = VENTSHEET.LoadedRows.Select(r => r.Value.Row).Where(r => r > 0).ToList();
+
                     bool Formula(int col) => roomRows.Any(r => !string.IsNullOrEmpty(ws.Cells[r, col].Formula));
 
-                    List<VENTFLOWS.CalcColumn> typed = columns.Where(c => !Formula(c.Col)).ToList();
+                    string[] wanted = { "Room Height", "No of Bedrooms", "Air Changes", "Over-ride", "Airflow for Balancing", "Remarks" };
 
-                    Check(worked.Count > 0 && worked.All(c => Formula(c.Col)) && worked.Contains(rp) && worked.Contains(actual) &&
-                          typed.Count > 0 && !worked.Intersect(typed).Any(),
-                          label + ": the calculation shown - worked out by a formula - " + worked.Count + " of " + columns.Count +
-                          "; typed left out: " + string.Join(", ", typed.Select(c => c.Letter + " " + c.Label)));
+                    List<string> missing = wanted.Where(h => !columns.Any(c => c.Heading.Contains(h))).ToList();
+
+                    int first = Math.Max(layout.SpaceEndCol, layout.SpaceNameCol) + 1;
+
+                    int headed = Enumerable.Range(first, ws.Dimension.End.Column - first + 1)
+                                           .Count(c => !ws.Column(c).Hidden && !shown.Contains(c) &&
+                                                       Enumerable.Range(layout.HeaderRow, layout.HeaderEndRow - layout.HeaderRow + 1)
+                                                                 .Any(r => !string.IsNullOrWhiteSpace(ws.Cells[r, c].Text)));
+
+                    Check(missing.Count == 0 && columns.Any(c => !Formula(c.Col)) && columns.Count == headed,
+                          label + ": every headed column the window does not show already, typed ones too - " + columns.Count + " of " +
+                          headed + (missing.Count == 0 ? "" : "; missing: " + string.Join(", ", missing)));
                 }
 
                 Check(actual.Label == "Total Outside Air based on Actual Occupancy",
                       label + ": a column called by its own heading, not the formula written under it - " + actual.Label);
-
-                Check(w.ColumnsFor(new int[0]).Count == 0, label + ": no rooms, no calculation shown");
 
                 Check(w.FreshChoices(office).Contains("Office Space") && w.ExhaustChoices(office).Contains("Toilets - public") &&
                       w.UseChoices(office).Contains(VENTOCCUPANCY.LightUse),
@@ -3295,6 +3300,31 @@ internal static class Program
             Check(calc != null && calc[RowIn("101")].Air.Fresh == 0 && calc[RowIn("103")].Air.Fresh == 30 &&
                   calc[RowIn("106")].Air.Fresh == 30 && calc[RowIn("108")].Air.Fresh == 10,
                   "New values leave it out too" + (trouble == null ? "" : " - " + trouble));
+
+            if (calc == null)
+                return;
+
+            // ...and keep it beside, for Levels and rooms to show the sheet's
+            // own figure (user, 2026-12-14: "i cant see the airflow for
+            // balancing column in the levels and rooms window")
+            Check(calc[RowIn("101")].Balancing == 70 && calc[RowIn("103")].Balancing == 0 &&
+                  calc[RowIn("106")].Balancing == 20 && calc[RowIn("108")].Balancing == 25,
+                  "the balancing air kept beside the terminals' - 70, 0, 20, 25: " + calc[RowIn("101")].Balancing + ", " +
+                  calc[RowIn("103")].Balancing + ", " + calc[RowIn("106")].Balancing + ", " + calc[RowIn("108")].Balancing);
+
+            VENTFLOWS.CalcColumn balancing = w.Columns.FirstOrDefault(c => c.Col == w.Layout.BalancingCol);
+
+            Check(balancing != null && balancing.Label == "Airflow for Balancing" && balancing.Units == "%" &&
+                  calc[RowIn("101")].Cells[balancing.Col] == "80%" && calc[RowIn("103")].Cells[balancing.Col] == "",
+                  "Airflow for Balancing among the sheet's columns, as it reads - " +
+                  (balancing == null ? "missing" : balancing.Label + " (" + balancing.Units + "), '" + calc[RowIn("101")].Cells[balancing.Col] + "'"));
+
+            // A room worked out again (a choice made): the same
+            calc = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy> { [RowIn("101")] = new VENTARRANGE.RoomOccupancy { Occupants = 5 } });
+
+            Check(calc[RowIn("101")].Air.Fresh == 0 && calc[RowIn("101")].Balancing == 70,
+                  "...worked out again with a choice: still 0 to terminals, 70 balancing - " +
+                  calc[RowIn("101")].Air.Fresh + ", " + calc[RowIn("101")].Balancing);
         }
 
         // ---- an update of a sheet from before: the cell held airflows

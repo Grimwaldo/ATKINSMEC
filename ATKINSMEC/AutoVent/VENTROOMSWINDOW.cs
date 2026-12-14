@@ -230,7 +230,7 @@ namespace ATKINSMEC
         // cell a column, gridlines between, under a grey heading row built
         // from the same columns (ColumnsShowing, Header):
         //
-        //   tick | Number | Name | Notes | Room | Sheet | New values | Model | Occupancy | Calculation
+        //   tick | Number | Name | Notes | Room | Sheet | New values | Model | Occupancy | Sheet columns
         //
         // Name and Notes share what is left, 4 : 5 - never less than
         // NameNotesWidth: past that the list scrolls sideways, and its
@@ -260,6 +260,11 @@ namespace ATKINSMEC
         private const string NewTag = "new";
         private const string ModelTag = "model";
         private const string CalcTag = "calc";
+
+        // THE SHEET'S OTHER COLUMNS, every one (user, 2026-12-14: "many
+        // columns from excel sheet are missing") - "Calculation" while only
+        // the worked-out ones showed
+        private const string SheetColumns = "Sheet columns";
 
         // A cell a double-click edits: an occupancy field, or a Model
         // airflow written to the terminals
@@ -296,7 +301,7 @@ namespace ATKINSMEC
             ["Sheet"] = "As the sheet has it - read only",
             ["New values"] = "The sheet's own formulas with the occupancy here - what Model writes",
             ["Model"] = "L/s - on its terminals now; double-click to write",
-            ["Calculation"] = "The sheet's columns, worked out with the occupancy here"
+            [SheetColumns] = "The sheet's other columns, worked out with the occupancy here"
         };
 
         // "As the sheet" in a cell's list
@@ -455,7 +460,7 @@ namespace ATKINSMEC
             VirtualizingPanel.SetIsVirtualizing(_list, true);
 
             // THE HEADINGS, a sheet's: a row of groups - Room, Sheet, New
-            // values, Model, Occupancy, Calculation - over a row of columns,
+            // values, Model, Occupancy, Sheet columns - over a row of columns,
             // every cell as wide as the rows' cells: in by the list's border
             // and the 1 its template pads inside it (2), as wide as the rows
             // (ApplyWidths), and moved with them when the list scrolls
@@ -1726,7 +1731,7 @@ namespace ATKINSMEC
                     columns.Add(new Column
                     {
                         Tag = CalcTag,
-                        Group = "Calculation",
+                        Group = SheetColumns,
                         Key = "calc",
                         Head = calc.Label,
                         Units = calc.Letter + (string.IsNullOrEmpty(calc.Units) ? string.Empty : " · " + calc.Units),
@@ -2344,18 +2349,46 @@ namespace ATKINSMEC
 
             double sheet = side(SheetOf(rooms));
 
+            // A BALANCED ROOM'S FRESH AIR (user, 2026-12-08: "Airflow for
+            // Balancing" a % of its exhaust; "sheet only"): the sheet's own
+            // figure, italic - its balancing part on hover, none of it on a
+            // terminal. Compared and written: the terminals' part.
+            double sheetBalancing = extract ? 0 : BalancingOf(rooms, false);
+
             if (column.Tag == SheetTag)
-                return Cell(FlowText(VENTFLOWS.Say(sheet), Ink, false, null), column.Width);
+            {
+                TextBlock shown = FlowText(VENTFLOWS.Say(Whole(sheet, sheetBalancing)), Ink, false, Balanced(sheet, sheetBalancing));
+
+                if (sheetBalancing > 0)
+                    shown.FontStyle = FontStyles.Italic;
+
+                return Cell(shown, column.Width);
+            }
 
             if (column.Tag == NewTag)
             {
                 double value = side(NewOf(rooms));
+                double balancing = extract ? 0 : BalancingOf(rooms, true);
                 string error = ErrorOf(rooms, extract);
-                bool changed = !VENTFLOWS.Same(value, sheet);
+                bool changed = !VENTFLOWS.Same(Whole(value, balancing), Whole(sheet, sheetBalancing));
 
-                return Cell(FlowText(error ?? VENTFLOWS.Say(value), error != null || changed ? Warn : Muted, changed,
-                                     error != null ? "The sheet's formula gives " + error
-                                     : changed ? "Sheet: " + VENTFLOWS.Say(sheet) : null), column.Width);
+                var tips = new List<string>();
+
+                if (error != null)
+                    tips.Add("The sheet's formula gives " + error);
+                else if (changed)
+                    tips.Add("Sheet: " + VENTFLOWS.Say(Whole(sheet, sheetBalancing)));
+
+                if (error == null && balancing > 0)
+                    tips.Add(Balanced(value, balancing));
+
+                TextBlock shown = FlowText(error ?? VENTFLOWS.Say(Whole(value, balancing)), error != null || changed ? Warn : Muted, changed,
+                                           tips.Count == 0 ? null : string.Join(Environment.NewLine, tips));
+
+                if (error == null && balancing > 0)
+                    shown.FontStyle = FontStyles.Italic;
+
+                return Cell(shown, column.Width);
             }
 
             double now = side(NowOf(rooms));
@@ -2464,8 +2497,8 @@ namespace ATKINSMEC
             return cell;
         }
 
-        // A column of the sheet's calculation, worked out with the occupancy
-        // here - amber where it is not the sheet's
+        // One of the sheet's other columns as it reads, worked out again
+        // with the occupancy here - amber where it is not the sheet's
         private Border CalcCell(Column column, VENTARRANGE.Row row)
         {
             VENTFLOWS.Calc calc;
@@ -2484,8 +2517,11 @@ namespace ATKINSMEC
 
             bool changed = was != null && was != value;
 
+            // A figure right, as Excel puts it - a % too ("Airflow for
+            // Balancing", 80%)
             double number;
-            bool figure = double.TryParse(value, NumberStyles.Any, CultureInfo.CurrentCulture, out number);
+            bool figure = double.TryParse(value.EndsWith("%", StringComparison.Ordinal) ? value.TrimEnd('%').Trim() : value,
+                                          NumberStyles.Any, CultureInfo.CurrentCulture, out number);
 
             Brush ink = value.StartsWith("#", StringComparison.Ordinal) || changed ? Warn : Muted;
 
@@ -2769,6 +2805,39 @@ namespace ATKINSMEC
             };
         }
 
+        // A group's balancing air (VENTBALANCE) - the sheet's, or with the
+        // occupancy here; 0 none
+        private double BalancingOf(IList<string> rooms, bool worked)
+        {
+            double total = 0;
+
+            foreach (string key in rooms)
+            {
+                VENTFLOWS.Calc calc;
+                VENTFLOWS.Sheet row;
+
+                if (worked && _calc.TryGetValue(key, out calc) && calc != null)
+                    total += calc.Balancing;
+                else if (_sheet != null && _sheet.TryGetValue(key, out row) && row != null)
+                    total += row.Balancing;
+            }
+
+            return total;
+        }
+
+        // The fresh air the sheet says: its terminals' and its balancing air
+        private static double Whole(double terminals, double balancing)
+        {
+            return balancing > 0 ? (double.IsNaN(terminals) ? 0 : terminals) + balancing : terminals;
+        }
+
+        private static string Balanced(double terminals, double balancing)
+        {
+            return balancing > 0
+                ? "Balancing air " + VENTFLOWS.Say(balancing) + " - the sheet's only; terminals " + VENTFLOWS.Say(double.IsNaN(terminals) ? 0 : terminals)
+                : null;
+        }
+
         // What Write to terminals writes for a group: the Sheet's, or on
         // Model the new values (user, 2026-10-26)
         private VENTFLOWS.Air SourceOf(IList<string> rooms)
@@ -2801,7 +2870,7 @@ namespace ATKINSMEC
             List<string> fresh = GroupRooms(key, false);
             List<string> extract = GroupRooms(key, true);
 
-            return !VENTFLOWS.Same(NewOf(fresh).Fresh, SheetOf(fresh).Fresh) ||
+            return !VENTFLOWS.Same(Whole(NewOf(fresh).Fresh, BalancingOf(fresh, true)), Whole(SheetOf(fresh).Fresh, BalancingOf(fresh, false))) ||
                    !VENTFLOWS.Same(NewOf(extract).Extract, SheetOf(extract).Extract) ||
                    ErrorOf(fresh, false) != null || ErrorOf(extract, true) != null;
         }

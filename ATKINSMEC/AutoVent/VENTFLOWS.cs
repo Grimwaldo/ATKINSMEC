@@ -47,6 +47,12 @@ namespace ATKINSMEC
             public Air Air = new Air();
             public List<string> Merges = new List<string>();
 
+            // ...and its fresh air that is the SHEET'S ONLY: "Airflow for
+            // Balancing", a % of its exhaust (VENTBALANCE) - L/s, 0 none. Air
+            // is what its terminals get; the sheet's own figure is the two
+            // together.
+            public double Balancing;
+
             // What explains its air (VENTSHEET.AirData), read only: the two
             // occupancy categories ("" blank) - and, where one is blank,
             // what an export would fill it with (VENTOCCUPANCY; null none) -
@@ -110,6 +116,7 @@ namespace ATKINSMEC
         public class Calc
         {
             public Air Air = new Air { Fresh = 0, Extract = 0 };
+            public double Balancing;     // as Sheet's: the fresh air no terminal gets
             public string FreshError;
             public string ExtractError;
             public Dictionary<int, string> Cells = new Dictionary<int, string>();
@@ -123,6 +130,7 @@ namespace ATKINSMEC
                 return new Calc
                 {
                     Air = Air.Copy(),
+                    Balancing = Balancing,
                     FreshError = FreshError,
                     ExtractError = ExtractError,
                     Cells = new Dictionary<int, string>(Cells),
