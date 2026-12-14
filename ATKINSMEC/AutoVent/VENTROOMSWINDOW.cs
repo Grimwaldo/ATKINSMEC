@@ -25,9 +25,10 @@ namespace ATKINSMEC
     //   - picks are a file list's: click, Ctrl, Shift, Ctrl+A. A picked
     //     level or container stands for its rooms showing - for Show in
     //     plan, Set airflow and Write to terminals;
-    //   - drag a row (or Move up / Move down, Ctrl+Up / Ctrl+Down) WITHIN
-    //     ITS LEVEL AND CONTAINER; Rename (F2), Find and replace, Ungroup /
-    //     Regroup, Merge / Unmerge, Reset level (VENTARRANGE);
+    //   - drag a row (or Move up / Move down, Ctrl+Up / Ctrl+Down - every
+    //     row picked, together) WITHIN ITS LEVEL AND CONTAINER; Rename
+    //     (F2), Find and replace, Ungroup / Regroup, Merge / Unmerge,
+    //     Reset level (VENTARRANGE);
     //   - Sheet | Model, Write to terminals (VENTFLOWS);
     //   - THE OCCUPANCY of a room chosen in its cells, as in the sheet - a
     //     double-click on a category, use, occupants or units - and its NEW
@@ -3350,7 +3351,8 @@ namespace ATKINSMEC
 
             _allOn.IsEnabled = _noneOn.IsEnabled = _levels.Count > 0;
             _show.IsEnabled = PickedRooms().Count > 0;
-            _up.IsEnabled = _down.IsEnabled = _rename.IsEnabled = one;
+            _up.IsEnabled = _down.IsEnabled = rows.Count > 0;
+            _rename.IsEnabled = one;
             _replace.IsEnabled = _all.Values.Any(r => r.Count > 0);
             _takeOut.IsEnabled = rows.Any(l => l.Row != null && !string.IsNullOrEmpty(l.Row.ApartmentKey));
             _putBack.IsEnabled = rows.Any(l => l.Row != null && l.Row.IsTakenOut);
@@ -3488,25 +3490,39 @@ namespace ATKINSMEC
         }
 
         // One step past the next row SHOWING - with a search on, the rows it
-        // hides are stepped over rather than swapped with unseen
+        // hides are stepped over rather than swapped with unseen. EVERY ROW
+        // PICKED MOVES (user, 2026-12-08: "when selecting multiple rooms ...
+        // move them up together"), each within its own level and container,
+        // the picks keeping their order (VENTARRANGE.Stepped). A room whose
+        // container is picked too goes with the container, as it stands;
+        // a level never moves. The picks stay picked.
         private void MovePicked(int by)
         {
             List<Line> picked = Picked();
 
-            if (picked.Count != 1 || picked[0].IsLevel)
-                return;
+            var containers = new HashSet<string>(
+                picked.Where(l => l.IsApartment).Select(l => VENTARRANGE.ApartmentContainer(l.Key)), StringComparer.Ordinal);
 
-            Line line = picked[0];
+            bool any = false;
 
-            List<string> sequence = VENTARRANGE.SequenceOf(RowsOn(_all, line.Level), line.Container);
-            List<string> moved = VENTARRANGE.Stepped(sequence, line.Key, by, ShownKeys(line.Level));
+            foreach (IGrouping<string, Line> group in picked
+                .Where(l => !l.IsLevel && !containers.Contains(l.Container))
+                .GroupBy(l => l.Container, StringComparer.Ordinal))
+            {
+                string level = group.First().Level;
 
-            if (moved.SequenceEqual(sequence, StringComparer.Ordinal))
-                return;
+                List<string> sequence = VENTARRANGE.SequenceOf(RowsOn(_all, level), group.Key);
+                List<string> moved = VENTARRANGE.Stepped(sequence, group.Select(l => l.Key).ToList(), by, ShownKeys(level));
 
-            Reorder(line.Level, line.Container, moved);
+                if (moved.SequenceEqual(sequence, StringComparer.Ordinal))
+                    continue;
 
-            Changed(new[] { IdOf(line) });
+                Reorder(level, group.Key, moved);
+                any = true;
+            }
+
+            if (any)
+                Changed(picked.Select(IdOf).ToList());
         }
 
         // A new name for the one row picked - a room, or a container's

@@ -1025,6 +1025,25 @@ internal static class Program
             VENTARRANGE.Stepped(seq, "c", -1, null).SequenceEqual(new[] { "a", "c", "b", "d", "e" }) &&
             VENTARRANGE.Stepped(seq, "c", +1, null).SequenceEqual(new[] { "a", "b", "d", "c", "e" }));
 
+        // ---- several picked rows moved together (user, 2026-12-08)
+        Check("several picked: a block moves up one place as a block",
+            VENTARRANGE.Stepped(seq, new[] { "c", "d" }, -1, null).SequenceEqual(new[] { "a", "c", "d", "b", "e" }));
+
+        Check("...and down",
+            VENTARRANGE.Stepped(seq, new[] { "b", "c" }, +1, null).SequenceEqual(new[] { "a", "d", "b", "c", "e" }));
+
+        Check("picks apart each move one place, keeping their order",
+            VENTARRANGE.Stepped(seq, new[] { "e", "c" }, -1, null).SequenceEqual(new[] { "a", "c", "b", "e", "d" }));
+
+        Check("one at the top stays; the one behind it closes up under it",
+            VENTARRANGE.Stepped(seq, new[] { "a", "c" }, -1, null).SequenceEqual(new[] { "a", "c", "b", "d", "e" }));
+
+        Check("a block already at the bottom does not move",
+            VENTARRANGE.Stepped(seq, new[] { "d", "e" }, +1, null).SequenceEqual(seq));
+
+        Check("with rows hidden, each steps past the next row showing",
+            VENTARRANGE.Stepped(seq, new[] { "c", "e" }, -1, showing).SequenceEqual(new[] { "c", "e", "a", "b", "d" }));
+
         // ---- a link loaded again under a new id
         var h = new VENTARRANGE.Arrangement();
         h.Ungrouped.Add("20:22");
