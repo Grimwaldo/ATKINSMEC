@@ -1512,7 +1512,12 @@ namespace ATKINSMEC
         // level (VENTSHEET.Resolve) - by room key; null with no sheet
         private static Dictionary<string, VENTSHEET.AirData> SheetRowsOf(Dictionary<string, List<VENTARRANGE.Row>> rows)
         {
-            if (VENTSHEET.LoadedRows == null || rows == null)
+            // NO SHEET is no sheet READ, not only no rows: the terminals'
+            // read (REVITROOMS, Mode.Survey) leaves an EMPTY LoadedRows when
+            // there is no workbook, which read as a sheet of no rooms - the
+            // occupancy with no sheet (Formulas.Blank) was gone after it
+            if (VENTSHEET.LoadedData == null || VENTSHEET.LoadedRows == null ||
+                string.IsNullOrEmpty(VENTSHEET.sheetpath) || rows == null)
                 return null;
 
             var keys = new List<KeyValuePair<string, VENTSHEET.SpaceKey>>();
@@ -1890,12 +1895,30 @@ namespace ATKINSMEC
             RdoAddWorksheet.IsEnabled = imported;
             RdoIntoImported.IsEnabled = imported;
 
+            // Remove, while a workbook is open - or remembered and not opened
+            // (moved, renamed), so it can be forgotten too
+            string remembered = RememberedWorkbook();
+
+            BtnRemoveSheet.Visibility = imported || remembered != null
+                ? System.Windows.Visibility.Visible
+                : System.Windows.Visibility.Collapsed;
+
             if (string.IsNullOrEmpty(VENTSHEET.sheetpath))
             {
-                TxtSheetPath.Text = hasLinks
-                    ? "No file chosen"
-                    : "Tick the linked model(s) first";
+                TxtSheetPath.Text = !hasLinks ? "Tick the linked model(s) first"
+                                  : remembered != null ? Path.GetFileName(remembered) + " (not opened)"
+                                  : "No file chosen";
             }
+        }
+
+        // The workbook this model remembers when none is open now - Capture
+        // keeps it until another is opened or it is removed
+        private string RememberedWorkbook()
+        {
+            return string.IsNullOrEmpty(VENTSHEET.sheetpath) && _saved != null &&
+                   !string.IsNullOrEmpty(_saved.Workbook)
+                ? _saved.Workbook
+                : null;
         }
 
         // ==================================================
@@ -2558,6 +2581,7 @@ namespace ATKINSMEC
             catch (Exception ex)
             {
                 VENTSHEET.LoadedData = null;
+                VENTSHEET.LoadedRows = null;
 
                 TxtSheetInfo.Text = string.Empty;
 
@@ -2585,6 +2609,7 @@ namespace ATKINSMEC
             _filling = false;
 
             VENTSHEET.LoadedData = null;
+            VENTSHEET.LoadedRows = null;
             VENTSHEET.sheetname = null;
             VENTSHEET.sheetpath = null;
 
@@ -2592,6 +2617,49 @@ namespace ATKINSMEC
             TxtSheetInfo.Text = string.Empty;
 
             RefreshLevels();
+        }
+
+        // THE WORKBOOK TAKEN OFF THIS MODEL (user, 2026-12-14: "put an
+        // option to remove attached excel sheet"): back to no sheet, as a
+        // model never given one - its occupancy chosen from the office
+        // template's lists, the export to a new workbook. The file on disk
+        // is not touched, and it is forgotten for this model (Capture would
+        // otherwise keep the one remembered).
+        private void BtnRemoveSheet_Click(object sender, RoutedEventArgs e)
+        {
+            string path = !string.IsNullOrEmpty(VENTSHEET.sheetpath)
+                ? VENTSHEET.sheetpath
+                : RememberedWorkbook();
+
+            if (string.IsNullOrEmpty(path))
+                return;
+
+            MessageBoxResult go = MessageBox.Show(
+                this,
+                "Remove " + Path.GetFileName(path) + " from AUTOVENT?" +
+                Environment.NewLine + Environment.NewLine +
+                "The file is not deleted.",
+                "AUTOVENT",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Question);
+
+            if (go != MessageBoxResult.OK)
+                return;
+
+            if (_saved != null)
+            {
+                _saved.Workbook = string.Empty;
+                _saved.Worksheet = string.Empty;
+                _saved.ExportSheet = string.Empty;
+            }
+
+            // The sheet's read, its rows and the levels rebuilt on none -
+            // Levels and rooms, if open, refilled with no sheet
+            ClearSheet();
+
+            SaveSettings();
+
+            Status("Workbook removed.", false);
         }
 
         // ==================================================
