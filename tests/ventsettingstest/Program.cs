@@ -472,6 +472,101 @@ internal static class Program
 
         Check("an MEP model is not an interior model", !VENTINTERIOR.Named("5232535-ATR-TRA-ZZZ-3DM-HVC-000100.rvt", "IND, ID"));
 
+        // ---- A NAMED MODEL WITH NO ROOM WITH AN AREA IS STILL LISTED (user,
+        // 2026-12-06: "it should detect the ID models from the "interior
+        // models" window" - SID-TG-ATR-ID-MDL-05091 was loaded and named by
+        // "ID", but none of its rooms had an area, so it was not listed) ----
+        string nothing = VENTINTERIOR.NothingFound(links, floors, storeys, "IND", exclude);
+
+        Check("a named placement with nothing to place it by is said to have no rooms on this model's levels",
+            nothing.Contains("ATR-TWR-IND-000050.rvt has no rooms on this model's levels."));
+
+        Check("a named placement whose rooms are all off this model's levels says so",
+            nothing.Contains("ATR-TWR-IND-000060.rvt has rooms on none of this model's levels."));
+
+        Check("...the placements listed, models the keyword does not name and the apartments model are not said",
+            !nothing.Contains("000030") && !nothing.Contains("MEP") && !nothing.Contains("ARC"));
+
+        Check("no keyword (every placement, the old way) says nothing; nothing read is no crash",
+            VENTINTERIOR.NothingFound(links, floors, storeys, " , ", exclude) == string.Empty &&
+            VENTINTERIOR.NothingFound(null, floors, storeys, "IND", exclude) == string.Empty &&
+            VENTINTERIOR.NothingFound(links, null, storeys, "IND", null).Contains("000030.rvt : 2, ATR-TWR-IND-000030.rvt : 1, ATR-TWR-IND-000050.rvt, ATR-TWR-IND-000060.rvt have no rooms"));
+
+        var sid = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<long, string>>
+        {
+            new System.Collections.Generic.KeyValuePair<long, string>(1254300, "SID-TG-ATR-AR-MDL-05091"),
+            new System.Collections.Generic.KeyValuePair<long, string>(1444959, "SID-TG-ATR-ID-MDL-05091")
+        };
+
+        var sidFloors = new System.Collections.Generic.Dictionary<long, System.Collections.Generic.List<double>>
+        {
+            [1254300] = new System.Collections.Generic.List<double> { 4 * M },
+            [1444959] = new System.Collections.Generic.List<double>()
+        };
+
+        // Its rooms with no area: two on L01, one on L02 (one 200 mm under)
+        var sidIdle = new System.Collections.Generic.Dictionary<long, System.Collections.Generic.List<double>>
+        {
+            [1444959] = new System.Collections.Generic.List<double> { 4 * M, 4 * M + 0.5, 8 * M - 0.2 * M }
+        };
+
+        var sidFound = VENTINTERIOR.Find(sid, sidFloors, storeys, VENTSETTINGS.DefaultInteriorKeyword, new long[0], sidIdle);
+
+        Check("the user's SID model: the ID model is LISTED on each level its rooms with no area stand on - L01 and L02",
+            sidFound.Count == 2 && sidFound.TrueForAll(f => f.LinkId == 1444959) &&
+            sidFound[0].StoreyName == "L01_LEVEL 01" && sidFound[1].StoreyName == "L02_LEVEL 02");
+
+        Check("...its rows count no rooms with an area and the ones without: \"2 room(s), none enclosed\"",
+            sidFound.Count == 2 && sidFound[0].Rooms == 0 && sidFound[0].Idle == 2 && sidFound[1].Idle == 1 &&
+            VENTINTERIOR.RoomsSaid(sidFound[0]) == "2 room(s), none enclosed");
+
+        Check("...and, listed, it is not said to be missing",
+            VENTINTERIOR.NothingFound(sid, sidFloors, storeys, VENTSETTINGS.DefaultInteriorKeyword, new long[0], sidIdle) == string.Empty);
+
+        Check("...the AR model, which the keywords do not name, is still not listed",
+            !sidFound.Exists(f => f.LinkId == 1254300));
+
+        // No placed room at all: the levels its model spans (LevelSpan)
+        var sidSpans = new System.Collections.Generic.Dictionary<long, System.Collections.Generic.KeyValuePair<int, int>>
+        {
+            [1444959] = new System.Collections.Generic.KeyValuePair<int, int>(1, 2)
+        };
+
+        var bySpan = VENTINTERIOR.Find(sid, sidFloors, storeys, VENTSETTINGS.DefaultInteriorKeyword, new long[0], null, sidSpans);
+
+        Check("an ID model with NO placed room is listed on every level it spans, saying no rooms",
+            bySpan.Count == 2 && bySpan[0].StoreyName == "L01_LEVEL 01" && bySpan[1].StoreyName == "L02_LEVEL 02" &&
+            VENTINTERIOR.RoomsSaid(bySpan[0]) == "no rooms");
+
+        Check("...but its rooms, where it has any, decide - the span does not add levels",
+            VENTINTERIOR.Find(sid, sidFloors, storeys, "ID", new long[0], sidIdle, new System.Collections.Generic.Dictionary<long, System.Collections.Generic.KeyValuePair<int, int>>
+            {
+                [1444959] = new System.Collections.Generic.KeyValuePair<int, int>(0, 2)
+            }).Count == 2);
+
+        Check("a model with rooms with an area keeps its old rows: \"3 room(s)\", none added for a span",
+            VENTINTERIOR.RoomsSaid(found[1]) == "3 room(s)" &&
+            VENTINTERIOR.Find(links, floors, storeys, "IND", exclude, null,
+                new System.Collections.Generic.Dictionary<long, System.Collections.Generic.KeyValuePair<int, int>>
+                {
+                    [22] = new System.Collections.Generic.KeyValuePair<int, int>(0, 2)
+                }).Count == 3);
+
+        Check("rooms with an area and some without on one level: \"3 room(s), 1 not enclosed\"",
+            VENTINTERIOR.RoomsSaid(new VENTINTERIOR.Found { Rooms = 3, Idle = 1 }) == "3 room(s), 1 not enclosed");
+
+        // SpanStoreys: LevelSpan's ends as storeys
+        Check("a span from below the lowest level starts at the lowest; past the top stops at the top",
+            string.Join(",", VENTINTERIOR.SpanStoreys(VENTLEVELMAP.Below, 1, 3)) == "0,1" &&
+            string.Join(",", VENTINTERIOR.SpanStoreys(1, VENTLEVELMAP.Above, 3)) == "1,2" &&
+            string.Join(",", VENTINTERIOR.SpanStoreys(VENTLEVELMAP.Below, VENTLEVELMAP.Above, 3)) == "0,1,2");
+
+        Check("...all below, all above, or nothing modelled is no storey",
+            VENTINTERIOR.SpanStoreys(VENTLEVELMAP.Below, VENTLEVELMAP.Below, 3).Count == 0 &&
+            VENTINTERIOR.SpanStoreys(VENTLEVELMAP.Above, VENTLEVELMAP.Above, 3).Count == 0 &&
+            VENTINTERIOR.SpanStoreys(int.MinValue, int.MinValue, 3).Count == 0 &&
+            VENTINTERIOR.SpanStoreys(0, 5, 3).Count == 0);
+
         // ---- what the run searches: Allowed ---------------------------
         Check("following the keyword: a matching placement is searched on every level",
             VENTINTERIOR.Allowed("GR_GROUND FLOOR", 22, "ATR-TWR-IND-000030.rvt : 2", "IND", false, null) &&

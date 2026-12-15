@@ -31,6 +31,12 @@ namespace ATKINSMEC
             public string Level { get; set; } = string.Empty;
             public double LevelZ { get; set; }
 
+            // Its floor in THIS model's internal Z (RVTLINKSELECTION.
+            // HostElevationOf: its level and base offset through the
+            // link's transform, as it has no box) - where Interior
+            // models... lists its placement
+            public double Floor { get; set; }
+
             // A REDUNDANT room: placed inside another room's boundary - that
             // room ("number name"). Null: not enclosed.
             public string Inside { get; set; }
