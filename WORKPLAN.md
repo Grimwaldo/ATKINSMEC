@@ -1,5 +1,23 @@
 # Work plan — state and next steps
 
+## AUTOVENT: Airflow for Balancing - a room with no exhaust keeps its fresh air - 2026-12-15
+
+User asked: a second balancing column for fresh air, or AL above 100 %?
+"above 100% should be considered a positive pressure for the room".
+Discussed: one column (AL already gives fresh = % x exhaust, so above
+100 % is positive), no second column (a % of the fresh air setting the
+exhaust would cut it below Table 6-4; both filled = a circle). Three
+fixes offered; the user took the first only ("dont do number 2 and 3
+for now"): **a room with no exhaust ignores the %** and keeps its own
+fresh air (110 % of nothing had made an office 0). Not done, on hold:
+never below the ASHRAE fresh air at 100 %+; 100 %+ to the terminals
+(still "sheet only"). The formula gains `AND(..., SUM(AM)>0)`; an update
+upgrades sheets made 8-15 Dec (`VENTBALANCE.Upgrade`); `ForTerminals`
+gives a no-exhaust room its whole fresh air. officetest 679 (three
+mutations caught). Built 2022 / 2025 / 2027 + AUTOVENT-only. In PR 12.
+Not run in Revit. Levels and rooms' New values on a sheet of 8-15 Dec
+show what its own formulas give (0) until it is updated.
+
 ## AUTOVENT: Levels and rooms shows every sheet column, Airflow for Balancing too - 2026-12-14
 
 User: "i cant see the airflow for balancing column in the levels and

@@ -518,8 +518,14 @@ plain status lines.
 - **"Airflow for Balancing" (AL) is a % OF THE ROOM'S EXHAUST** (user,
   2026-12-08; `VENTBALANCE`, officetest `BalancingTests`): every export
   and update rewrites the room template - fresh air used (AA) =
-  `IF(SUM(AL)>0,CEILING(SUM(AL)*SUM(AM),5),<the office's>)` (SUM, not N:
-  EPPlus makes N() of an empty cell #VALUE!), the total exhaust (AM) no
+  `IF(AND(SUM(AL)>0,SUM(AM)>0),CEILING(SUM(AL)*SUM(AM),5),<the office's>)`
+  (SUM, not N: EPPlus makes N() of an empty cell #VALUE!). Below 100 % =
+  negative, above = positive (user, 2026-12-15). **A room with NO
+  EXHAUST keeps its own fresh air** (agreed 2026-12-15; 8-15 Dec the test
+  was missing and 110 % of nothing made an office 0 - an update gives
+  such sheets the test, `Upgrade`, `Done.Upgraded`, its own log line;
+  `Reads` knows both). Offered and put off ("not for now"): never below
+  the ASHRAE fresh air at 100 %+, and 100 %+ to the terminals. The total exhaust (AM) no
   longer reads AL (its references made `""` and `Simplify`d; Over-ride Yes
   = the air changes alone), no AL formula in the template, AL cells `0%`,
   the unit under the heading `%`. Made once (`Reads`). A merged EXTRACT
@@ -532,7 +538,7 @@ plain status lines.
   not ticked keep their old formulas. **The balancing air is the
   SHEET'S ONLY** (asked; chose "sheet only"): `VENTSHEET` and
   `VENTWHATIF.Read` take it off the fresh air read for a room
-  (`ForTerminals`: all of a room's own cell; a merged group's total less
+  (`ForTerminals`: all of a room's own cell - none with no exhaust; a merged group's total less
   each room's `CEILING(% x own exhaust, 5)`, a down-merged own exhaust
   worked out with `ws.Calculate`), kept as `AirData.BalancingAir`; so no
   terminal, endcap or Write gets it; the debug log says `BALANCING
