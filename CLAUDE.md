@@ -877,6 +877,23 @@ pipe". Folder `DuctInsulation\`, classes `INSULATION*` - code names kept.
   filling (the nook case: 2 heads where there was 1 - the user took that).
 - Window reads only in an API context (constructor / `SPRINKLEREVENT`),
   per-link floors cached, reads have their own slot.
+- **Links listed by MODEL, not placement** (user, 2026-12-15: "list the
+  links models itself not the link instances"; `SPRINKLERUNCHECK.Models`,
+  the title before " : " as `VENTFIXTUREDIALOG.ModelOf`): a ticked model
+  hands in every placement; floors read on its first placement only.
+- **Rooms listed UNCHECKED by rules** (user, 2026-12-15: "a rule window
+  like the autovent to uncheck the elec. rooms and IDF rooms"):
+  `SPRINKLERUNCHECK` (Revit-free, test `sprinklerruletest`) - name or
+  number, contains / equals, AUTOVENT's occupancy matching word for word
+  (ELEC finds ELECTRICAL, never ELEVATOR). Built in: ELEC, IDF. **Uncheck
+  rules...** (beside the tick buttons) opens `SPRINKLERUNCHECKDIALOG`, a
+  WPF window built in code like `VENTOCCUPANCYDIALOG`, owner = the
+  WinForms window (`WindowInteropHelper`). Per PC,
+  `%AppData%\ATKINSMEC\sprinkler_uncheck.txt` (all removed = none; Reset
+  deletes it). OK with rooms listed: a rule newly fitting unchecks, one
+  no longer fitting checks again, the rest stand (`After`). A refill (the
+  hazard mode, Apply) keeps the ticks - it re-ticked every room, and Apply
+  on selected rows unchecked every other room.
 
 ## ALIGN TERMINALS
 Plan distance only (elevation is what is being fixed); each target

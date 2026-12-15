@@ -1,5 +1,30 @@
 # Work plan — state and next steps
 
+## SPRINKLERS: electrical / IDF rooms unchecked by rules; links by model - 2026-12-15
+
+User: "for the sprinklers addin, make a rule window like the autovent to
+uncheck the elec. rooms and IDF rooms automatically from the list", then
+"also make it list the links models itself no the link instances".
+
+- **Uncheck rules...** (bottom of the rooms list, beside Uncheck
+  selected) opens the rules window - AUTOVENT's occupancy rules window,
+  same look: a row per rule (Room: Name / Number, Match: contains /
+  equals, Words, ✕), Add rule, Reset to defaults, Try a room, OK /
+  Cancel. Built in: name contains ELEC, name contains IDF. List rooms
+  leaves every room a rule fits unchecked, its name grey, the rule on
+  hover; the counts say how many. Saved on this PC (not per model).
+- The links list has one row per linked model ("(placed 3 times)" when
+  it is); ticking it lists every placement's rooms, as ticking every
+  placement did.
+- A refill no longer re-decides the ticks: switching the hazard mode back
+  to automatic re-ticked every room, and Apply on selected rows unchecked
+  every OTHER room. Both now keep the ticks as they stand.
+- `sprinklerruletest` (Revit-free) passes in the cloud; built 2022 /
+  2025 / 2027 there. **The rules window has not been opened (WPF, needs
+  the PC) and nothing has run in Revit.** To try: SPRINKLERS → tick the
+  arch model → List rooms - ELEC / IDF rooms unchecked; Uncheck rules...
+  → add "SERVER" → OK - server rooms uncheck at once.
+
 ## Rebuild.cmd - one double-click to rebuild after a change - 2026-12-14
 
 User: "is there a file that i can use to rebuild the addin every time

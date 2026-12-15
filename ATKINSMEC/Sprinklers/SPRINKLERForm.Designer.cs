@@ -37,6 +37,7 @@ namespace ATKINSMEC
             this.btnNoRooms = new System.Windows.Forms.Button();
             this.btnCheckSel = new System.Windows.Forms.Button();
             this.btnUncheckSel = new System.Windows.Forms.Button();
+            this.btnRules = new System.Windows.Forms.Button();
             this.lblChecked = new System.Windows.Forms.Label();
             this.colUse = new System.Windows.Forms.DataGridViewCheckBoxColumn();
             this.colLevel = new System.Windows.Forms.DataGridViewTextBoxColumn();
@@ -216,6 +217,7 @@ namespace ATKINSMEC
             this.grpRooms.Controls.Add(this.btnNoRooms);
             this.grpRooms.Controls.Add(this.btnCheckSel);
             this.grpRooms.Controls.Add(this.btnUncheckSel);
+            this.grpRooms.Controls.Add(this.btnRules);
             this.grpRooms.Controls.Add(this.lblChecked);
             this.grpRooms.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) | System.Windows.Forms.AnchorStyles.Left) | System.Windows.Forms.AnchorStyles.Right)));
             this.grpRooms.Location = new System.Drawing.Point(12, 262);
@@ -358,10 +360,21 @@ namespace ATKINSMEC
             this.btnUncheckSel.Text = "Uncheck selected";
             this.btnUncheckSel.UseVisualStyleBackColor = true;
             this.btnUncheckSel.Click += new System.EventHandler(this.btnUncheckSel_Click);
+            //
+            // btnRules
+            //
+            this.btnRules.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+            this.btnRules.Location = new System.Drawing.Point(504, 302);
+            this.btnRules.Name = "btnRules";
+            this.btnRules.Size = new System.Drawing.Size(116, 25);
+            this.btnRules.TabIndex = 6;
+            this.btnRules.Text = "Uncheck rules...";
+            this.btnRules.UseVisualStyleBackColor = true;
+            this.btnRules.Click += new System.EventHandler(this.btnRules_Click);
             this.lblChecked.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left) | System.Windows.Forms.AnchorStyles.Right)));
-            this.lblChecked.Location = new System.Drawing.Point(508, 307);
+            this.lblChecked.Location = new System.Drawing.Point(630, 307);
             this.lblChecked.Name = "lblChecked";
-            this.lblChecked.Size = new System.Drawing.Size(420, 18);
+            this.lblChecked.Size = new System.Drawing.Size(298, 18);
             this.lblChecked.TabIndex = 3;
             this.lblChecked.Text = "";
             this.lblFamily.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
@@ -531,6 +544,7 @@ namespace ATKINSMEC
         private System.Windows.Forms.Button btnNoRooms;
         private System.Windows.Forms.Button btnCheckSel;
         private System.Windows.Forms.Button btnUncheckSel;
+        private System.Windows.Forms.Button btnRules;
         private System.Windows.Forms.Label lblChecked;
         private System.Windows.Forms.DataGridViewCheckBoxColumn colUse;
         private System.Windows.Forms.DataGridViewTextBoxColumn colLevel;
