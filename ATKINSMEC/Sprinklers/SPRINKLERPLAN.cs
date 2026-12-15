@@ -47,23 +47,44 @@ namespace ATKINSMEC
 
             public string Key { get; set; }
 
+            // WHERE THE CLEAR HEIGHT CAME FROM (SPRINKLERID): "ID ceiling" /
+            // "ARCH ceiling" / "" (none - the fallback), and "ID floor" /
+            // "ARCH floor" / "room floor"; the placement the ceiling is in,
+            // for hosting the heads on it
+            public string CeilingFrom { get; set; }
+            public string FloorFrom { get; set; }
+            public long CeilingLinkId { get; set; }
+
+            // AN INTERIOR (ID) ROOM, and the ARCH room it stands in
+            // ("number name"), if any; GroupNumber sorts it under that room
+            public bool Interior { get; set; }
+            public string Inside { get; set; }
+            public string GroupNumber { get; set; }
+
+            // An ARCH room its ID rooms cover only partly (IdCover, 0..1;
+            // NaN for every other room): listed, but unchecked
+            public bool StartUnchecked { get; set; }
+            public double IdCover { get; set; } = double.NaN;
+
             // Captured once so hazard changes need no Revit API access
             public SPRINKLERLAYOUT.RoomShape Shape { get; set; }
+
+            // SIDEWALL HEADS (SPRINKLERSIDEWALL; user, 2026-12-15): the
+            // room's head - the Head column or a room rule - and, captured
+            // with the shape, the walls round it and the doors and windows
+            // in them, so the layout is arithmetic too. SideHeads match
+            // Points one for one.
+            public bool Sidewall { get; set; }
+            public bool OtherWall { get; set; }
+            public List<SPRINKLERSIDEWALL.Edge> Edges { get; set; }
+            public List<List<SPRINKLERSIDEWALL.P>> Openings { get; set; }
+            public List<SPRINKLERSIDEWALL.Head> SideHeads { get; set; }
 
             public double CeilingZ { get; set; }
 
             // Room extents in host coordinates, for the Show button
             public XYZ BoxMin { get; set; }
             public XYZ BoxMax { get; set; }
-        }
-
-        private class CeilingBox
-        {
-            public double MinX { get; set; }
-            public double MaxX { get; set; }
-            public double MinY { get; set; }
-            public double MaxY { get; set; }
-            public double UnderZ { get; set; }
         }
 
         // How a family wants to be placed
@@ -123,141 +144,164 @@ namespace ATKINSMEC
         // Gathering and calculating
         // ==================================================
 
+        // THE ROOMS LISTED, each with its layout: which rooms, and their
+        // finished floor and ceiling, are SPRINKLERROOMS.Gather's - ARCH
+        // rooms and the interior (ID) rooms inside them (user, 2026-12-15).
+        // found: what the gathering did, for the window's status line.
         public static List<RoomPlan> BuildPlans(
             Document hostDoc,
             IEnumerable<long> linkIds,
             HashSet<string> levels,
-            double fallbackCeilingM)
+            double fallbackCeilingM,
+            string interiorKeyword,
+            out SPRINKLERROOMS.Result found)
         {
             var plans = new List<RoomPlan>();
 
-            foreach (long linkId in linkIds)
+            found = SPRINKLERROOMS.Gather(hostDoc, linkIds, levels, interiorKeyword);
+
+            // Each placement's walls, read once and only if a room needs them
+            var wallsOf = new Dictionary<long, List<WallRect>>();
+
+            Func<SPRINKLERROOMS.Placement, List<WallRect>> walls = p =>
             {
-                RevitLinkInstance link =
-                    hostDoc.GetElement(REVITCOMPAT.NewId(linkId))
-                    as RevitLinkInstance;
+                List<WallRect> read;
 
-                if (link == null)
-                    continue;
-
-                Document linkDoc = link.GetLinkDocument();
-
-                if (linkDoc == null)
-                    continue;
-
-                Transform linkToHost = link.GetTransform();
-
-                List<CeilingBox> ceilings = CollectCeilings(linkDoc, linkToHost);
-                List<WallRect> walls = CollectWalls(linkDoc, linkToHost);
-
-                var rooms =
-                    new FilteredElementCollector(linkDoc)
-                    .OfCategory(BuiltInCategory.OST_Rooms)
-                    .WhereElementIsNotElementType()
-                    .Cast<Room>()
-                    .Where(r => r.Area > 0);
-
-                foreach (Room room in rooms)
+                if (!wallsOf.TryGetValue(p.Id, out read))
                 {
-                    Element level = linkDoc.GetElement(room.LevelId);
-
-                    string levelName = level == null
-                        ? string.Empty
-                        : level.Name;
-
-                    if (levels != null &&
-                        levels.Count > 0 &&
-                        !levels.Contains(levelName.Trim()))
-                        continue;
-
-                    Parameter nameParam =
-                        room.get_Parameter(BuiltInParameter.ROOM_NAME);
-
-                    string roomName = nameParam == null
-                        ? string.Empty
-                        : nameParam.AsString();
-
-                    bool recognised;
-
-                    SPRINKLERRULES.Hazard hazard =
-                        SPRINKLERRULES.Guess(roomName, out recognised);
-
-                    var plan = new RoomPlan
-                    {
-                        LevelName = levelName,
-                        RoomName = roomName,
-                        RoomNumber = room.Number,
-                        AreaM2 = SPRINKLERLAYOUT.SquareFeetToSquareMetres(room.Area),
-                        Hazard = hazard,
-                        HazardRecognised = recognised,
-                        Key = linkId + ":" + room.Id.ToValue(),
-                        Points = new List<XYZ>(),
-                        Note = string.Empty
-                    };
-
-                    // Height is only used to sit the sprinklers at the
-                    // ceiling; the layout itself is a plan problem
-                    bool fromCeiling;
-
-                    double ceilingZ = CeilingElevation(
-                        room,
-                        linkToHost,
-                        ceilings,
-                        fallbackCeilingM,
-                        out fromCeiling);
-
-                    plan.CeilingFound = fromCeiling;
-
-                    BoundingBoxXYZ bbox = room.get_BoundingBox(null);
-
-                    double floorZ = bbox == null
-                        ? 0
-                        : linkToHost.OfPoint(bbox.Min).Z;
-
-                    plan.CeilingHeightM =
-                        SPRINKLERLAYOUT.FeetToMetres(ceilingZ - floorZ);
-
-                    plan.CeilingZ = ceilingZ;
-                    plan.Shape = SPRINKLERLAYOUT.ExtractShape(room, linkToHost);
-
-                    // Re-extract with the nearby walls as obstacles, so a
-                    // head can never end up inside one - only walls that
-                    // stand in this room's storey (SPRINKLERLAYOUT.
-                    // StandsInRoom), not the floors above and below
-                    List<List<UV>> nearby = WallsNear(
-                        walls, plan.Shape, bbox != null, floorZ, ceilingZ);
-
-                    plan.WallObstacles = nearby.Count;
-
-                    plan.Shape = SPRINKLERLAYOUT.ExtractShape(
-                        room,
-                        linkToHost,
-                        nearby);
-
-                    if (bbox != null)
-                    {
-                        XYZ a = linkToHost.OfPoint(bbox.Min);
-                        XYZ b = linkToHost.OfPoint(bbox.Max);
-
-                        plan.BoxMin = new XYZ(
-                            Math.Min(a.X, b.X),
-                            Math.Min(a.Y, b.Y),
-                            Math.Min(a.Z, b.Z));
-
-                        plan.BoxMax = new XYZ(
-                            Math.Max(a.X, b.X),
-                            Math.Max(a.Y, b.Y),
-                            Math.Max(a.Z, b.Z));
-                    }
-
-                    Calculate(plan);
-
-                    plans.Add(plan);
+                    read = CollectWalls(p.Doc, p.ToHost);
+                    wallsOf[p.Id] = read;
                 }
+
+                return read;
+            };
+
+            // Each placement's doors and windows, for sidewall heads
+            var openingsOf = new Dictionary<long, List<OpeningBox>>();
+
+            Func<SPRINKLERROOMS.Placement, List<OpeningBox>> openings = p =>
+            {
+                List<OpeningBox> read;
+
+                if (!openingsOf.TryGetValue(p.Id, out read))
+                {
+                    read = CollectOpenings(p.Doc, p.ToHost);
+                    openingsOf[p.Id] = read;
+                }
+
+                return read;
+            };
+
+            foreach (SPRINKLERROOMS.Listed listed in found.Rooms)
+            {
+                SPRINKLERROOMS.Found r = listed.Room;
+                Room room = r.Room;
+                Transform linkToHost = r.Where.ToHost;
+
+                bool recognised;
+
+                SPRINKLERRULES.Hazard hazard =
+                    SPRINKLERRULES.Guess(r.Name, out recognised);
+
+                // Height is only used to sit the sprinklers at the
+                // ceiling; the layout itself is a plan problem. CLEAR
+                // HEIGHT = the ceiling's underside less the FINISHED floor
+                // (SPRINKLERID); no ceiling - the fallback over that floor.
+                bool fromCeiling = !double.IsNaN(listed.CeilingZ);
+
+                double ceilingZ = fromCeiling
+                    ? listed.CeilingZ
+                    : listed.FinishedFloor + SPRINKLERLAYOUT.MetresToFeet(fallbackCeilingM);
+
+                var plan = new RoomPlan
+                {
+                    LevelName = listed.LevelName,
+                    RoomName = r.Name,
+                    RoomNumber = r.Number,
+                    AreaM2 = r.AreaM2,
+                    Hazard = hazard,
+                    HazardRecognised = recognised,
+                    Key = r.Key,
+                    Points = new List<XYZ>(),
+                    Note = string.Empty,
+                    CeilingFound = fromCeiling,
+                    CeilingZ = ceilingZ,
+                    CeilingHeightM = SPRINKLERLAYOUT.FeetToMetres(ceilingZ - listed.FinishedFloor),
+                    CeilingFrom = listed.CeilingFrom,
+                    FloorFrom = listed.FloorFrom,
+                    CeilingLinkId = listed.CeilingLinkId,
+                    Interior = r.Where.Interior,
+                    Inside = r.Container == null ? string.Empty : r.Container.Says,
+                    GroupNumber = r.Container == null ? r.Number : r.Container.Number,
+                    StartUnchecked = listed.StartUnchecked,
+                    IdCover = listed.IdCover
+                };
+
+                BoundingBoxXYZ bbox = room.get_BoundingBox(null);
+
+                double floorZ = r.Floor;
+
+                plan.Shape = SPRINKLERLAYOUT.ExtractShape(room, linkToHost);
+
+                // Re-extract with the nearby walls as obstacles, so a
+                // head can never end up inside one - only walls that
+                // stand in this room's storey (SPRINKLERLAYOUT.
+                // StandsInRoom), not the floors above and below. An ID
+                // room's walls are its own model's AND the ARCH model's
+                // it stands in.
+                List<WallRect> candidates = r.Container == null
+                    ? walls(r.Where)
+                    : walls(r.Where).Concat(walls(r.Container.Where)).ToList();
+
+                List<List<UV>> nearby = WallsNear(
+                    candidates, plan.Shape, bbox != null, floorZ, ceilingZ);
+
+                plan.WallObstacles = nearby.Count;
+
+                plan.Shape = SPRINKLERLAYOUT.ExtractShape(
+                    room,
+                    linkToHost,
+                    nearby);
+
+                // For a sidewall layout, whenever the room is set to one:
+                // the walls round it, and the doors and windows near them on
+                // its storey - its own model's and, for an ID room, the ARCH
+                // model's it stands in (an ID model seldom has the doors)
+                plan.Edges = EdgesOf(room, r.Where);
+
+                IEnumerable<OpeningBox> near = r.Container == null
+                    ? openings(r.Where)
+                    : openings(r.Where).Concat(openings(r.Container.Where));
+
+                plan.Openings = OpeningsNear(near, plan.Shape, floorZ, ceilingZ);
+
+                if (bbox != null)
+                {
+                    XYZ a = linkToHost.OfPoint(bbox.Min);
+                    XYZ b = linkToHost.OfPoint(bbox.Max);
+
+                    plan.BoxMin = new XYZ(
+                        Math.Min(a.X, b.X),
+                        Math.Min(a.Y, b.Y),
+                        Math.Min(a.Z, b.Z));
+
+                    plan.BoxMax = new XYZ(
+                        Math.Max(a.X, b.X),
+                        Math.Max(a.Y, b.Y),
+                        Math.Max(a.Z, b.Z));
+                }
+
+                Calculate(plan);
+
+                plans.Add(plan);
             }
 
+            // By floor, then an ARCH room with the ID rooms inside it
+            // (the ARCH room first), then by number
             plans = plans
                 .OrderBy(p => p.LevelName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(p => p.GroupNumber, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(p => p.Interior)
                 .ThenBy(p => p.RoomNumber, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
@@ -269,6 +313,14 @@ namespace ATKINSMEC
         // form without a Revit API context.
         public static void Calculate(RoomPlan plan)
         {
+            if (plan.Sidewall)
+            {
+                CalculateSidewall(plan);
+                return;
+            }
+
+            plan.SideHeads = null;
+
             SPRINKLERRULES.HazardRule rule =
                 SPRINKLERRULES.RuleFor(plan.Hazard);
 
@@ -306,7 +358,79 @@ namespace ATKINSMEC
             if (!plan.CeilingFound)
                 notes.Add("no ceiling found");
 
+            if (!double.IsNaN(plan.IdCover))
+                notes.Add("ID rooms cover " + Math.Round(plan.IdCover * 100) + "% of it");
+
             plan.Note = string.Join("; ", notes);
+        }
+
+        // A SIDEWALL ROOM: its heads along a wall (SPRINKLERSIDEWALL.Lay), at
+        // the settings' distance below the ceiling. No layout - no heads,
+        // and the note says why.
+        private static void CalculateSidewall(RoomPlan plan)
+        {
+            SPRINKLERSIDEWALL.Settings settings = SPRINKLERSIDEWALL.Current ?? new SPRINKLERSIDEWALL.Settings();
+
+            string refused;
+
+            SPRINKLERSIDEWALL.Limits limits = SPRINKLERSIDEWALL.LimitsFor(
+                plan.Hazard, settings, SPRINKLERSIDEWALL.CombustibleCeiling, out refused);
+
+            SPRINKLERSIDEWALL.Result layout = limits == null
+                ? new SPRINKLERSIDEWALL.Result { Note = refused }
+                : SPRINKLERSIDEWALL.Lay(
+                    Points(plan.Shape == null ? null : plan.Shape.Outer),
+                    plan.Shape == null || plan.Shape.Holes == null
+                        ? null
+                        : plan.Shape.Holes.Select(Points).ToList(),
+                    plan.Edges,
+                    plan.Openings,
+                    limits,
+                    plan.OtherWall,
+                    SPRINKLERLAYOUT.MetresToFeet(settings.OffWallMm / 1000.0));
+
+            double z = plan.CeilingZ - SPRINKLERLAYOUT.MetresToFeet(settings.BelowCeilingMm / 1000.0);
+
+            plan.SideHeads = layout.Heads;
+            plan.Points = layout.Heads.Select(h => new XYZ(h.At.X, h.At.Y, z)).ToList();
+            plan.SprinklerCount = plan.Points.Count;
+            plan.SpacingXM = SPRINKLERLAYOUT.FeetToMetres(layout.AlongFt);
+            plan.SpacingYM = SPRINKLERLAYOUT.FeetToMetres(layout.ThrowFt);
+            plan.Coverage = layout.Coverage;
+
+            // No layout: the free area stays the pendent layout's
+            if (layout.FreeAreaFt2 > 0)
+                plan.FreeAreaM2 = SPRINKLERLAYOUT.SquareFeetToSquareMetres(layout.FreeAreaFt2);
+
+            plan.CoveragePerSprinklerM2 = plan.SprinklerCount > 0
+                ? plan.FreeAreaM2 / plan.SprinklerCount
+                : 0;
+
+            var notes = new List<string>();
+
+            if (layout.Heads.Count > 0)
+                notes.Add("sidewall on " + layout.Where);
+
+            if (layout.Moved > 0)
+                notes.Add(layout.Moved + " slid off a door or window");
+
+            if (!string.IsNullOrEmpty(layout.Note))
+                notes.Add("sidewall: " + layout.Note);
+
+            if (!plan.CeilingFound)
+                notes.Add("no ceiling found");
+
+            if (!double.IsNaN(plan.IdCover))
+                notes.Add("ID rooms cover " + Math.Round(plan.IdCover * 100) + "% of it");
+
+            plan.Note = string.Join("; ", notes);
+        }
+
+        private static List<SPRINKLERSIDEWALL.P> Points(List<UV> ring)
+        {
+            return ring == null
+                ? null
+                : ring.Select(p => new SPRINKLERSIDEWALL.P(p.U, p.V)).ToList();
         }
 
         // Finds the room again so a hazard change can be recalculated
@@ -522,112 +646,255 @@ namespace ATKINSMEC
         }
 
         // ==================================================
-        // Ceilings
+        // A room's walls and the doors and windows in them, for a
+        // sidewall layout (SPRINKLERSIDEWALL)
         // ==================================================
 
-        private static List<CeilingBox> CollectCeilings(
-            Document linkDoc,
-            Transform linkToHost)
+        // The room's boundary, piece by piece, in this model's XY: a WALL a
+        // head can stand on, or what it is instead - glass (a curtain wall),
+        // a room separation line, a column. The finish faces, as the
+        // outline (SPRINKLERLAYOUT.GetPolygon).
+        private static List<SPRINKLERSIDEWALL.Edge> EdgesOf(Room room, SPRINKLERROOMS.Placement where)
         {
-            var result = new List<CeilingBox>();
+            var edges = new List<SPRINKLERSIDEWALL.Edge>();
 
-            var ceilings =
-                new FilteredElementCollector(linkDoc)
-                .OfCategory(BuiltInCategory.OST_Ceilings)
-                .WhereElementIsNotElementType();
+            IList<IList<BoundarySegment>> loops;
 
-            foreach (Element ceiling in ceilings)
+            try
             {
-                BoundingBoxXYZ bbox = ceiling.get_BoundingBox(null);
-
-                if (bbox == null)
-                    continue;
-
-                XYZ min = linkToHost.OfPoint(bbox.Min);
-                XYZ max = linkToHost.OfPoint(bbox.Max);
-
-                result.Add(new CeilingBox
+                loops = room.GetBoundarySegments(new SpatialElementBoundaryOptions
                 {
-                    MinX = Math.Min(min.X, max.X),
-                    MaxX = Math.Max(min.X, max.X),
-                    MinY = Math.Min(min.Y, max.Y),
-                    MaxY = Math.Max(min.Y, max.Y),
-                    UnderZ = Math.Min(min.Z, max.Z)
+                    SpatialElementBoundaryLocation = SpatialElementBoundaryLocation.Finish
                 });
             }
+            catch
+            {
+                return edges;
+            }
 
-            return result;
+            if (loops == null)
+                return edges;
+
+            foreach (IList<BoundarySegment> loop in loops)
+            {
+                foreach (BoundarySegment segment in loop)
+                {
+                    Curve curve = segment.GetCurve();
+
+                    if (curve == null)
+                        continue;
+
+                    Element element = segment.ElementId == ElementId.InvalidElementId
+                        ? null
+                        : where.Doc.GetElement(segment.ElementId);
+
+                    string what;
+                    bool wall = Standable(element, segment, out what);
+                    long id = element is Wall ? element.Id.ToValue() : 0;
+
+                    IList<XYZ> points = curve.Tessellate();
+
+                    for (int i = 0; i < points.Count - 1; i++)
+                    {
+                        XYZ a = where.ToHost.OfPoint(points[i]);
+                        XYZ b = where.ToHost.OfPoint(points[i + 1]);
+
+                        edges.Add(new SPRINKLERSIDEWALL.Edge
+                        {
+                            A = new SPRINKLERSIDEWALL.P(a.X, a.Y),
+                            B = new SPRINKLERSIDEWALL.P(b.X, b.Y),
+                            Wall = wall,
+                            What = what,
+                            Link = where.Id,
+                            Id = id
+                        });
+                    }
+                }
+            }
+
+            return edges;
         }
 
-        private static double CeilingElevation(
-            Room room,
-            Transform linkToHost,
-            List<CeilingBox> ceilings,
-            double fallbackCeilingM,
-            out bool fromCeiling)
+        // A wall a sidewall head can stand on - not glass, not a line
+        private static bool Standable(Element element, BoundarySegment segment, out string what)
         {
-            fromCeiling = false;
-
-            BoundingBoxXYZ bbox = room.get_BoundingBox(null);
-
-            if (bbox == null)
-                return 0;
-
-            XYZ min = linkToHost.OfPoint(bbox.Min);
-            XYZ max = linkToHost.OfPoint(bbox.Max);
-
-            double floorZ = Math.Min(min.Z, max.Z);
-            double topZ = Math.Max(min.Z, max.Z);
-
-            XYZ point;
-
-            LocationPoint location = room.Location as LocationPoint;
-
-            point = location != null
-                ? linkToHost.OfPoint(location.Point)
-                : new XYZ((min.X + max.X) / 2, (min.Y + max.Y) / 2, floorZ);
-
-            const double tolerance = 0.5;
-
-            double lowest = double.MaxValue;
-
-            foreach (CeilingBox ceiling in ceilings)
+            if (element == null)
             {
-                if (point.X < ceiling.MinX - 0.1 ||
-                    point.X > ceiling.MaxX + 0.1 ||
-                    point.Y < ceiling.MinY - 0.1 ||
-                    point.Y > ceiling.MaxY + 0.1)
-                    continue;
+                // A wall of a model linked into the link: a wall, though
+                // not one to host a head on from here
+                bool nested = segment.LinkElementId != ElementId.InvalidElementId;
 
-                if (ceiling.UnderZ <= floorZ + tolerance)
-                    continue;
-
-                if (ceiling.UnderZ > topZ + tolerance)
-                    continue;
-
-                if (ceiling.UnderZ < lowest)
-                    lowest = ceiling.UnderZ;
+                what = nested ? "wall (nested link)" : "nothing";
+                return nested;
             }
 
-            if (lowest < double.MaxValue)
+            // A wall of a model linked into the link: the segment names the
+            // link instance, LinkElementId the wall in it - a wall, though
+            // not one to host a head on from here
+            var nestedLink = element as RevitLinkInstance;
+
+            if (nestedLink != null)
             {
-                fromCeiling = true;
-                return lowest;
+                Element inner = null;
+
+                try
+                {
+                    Document nestedDoc = nestedLink.GetLinkDocument();
+
+                    if (nestedDoc != null && segment.LinkElementId != ElementId.InvalidElementId)
+                        inner = nestedDoc.GetElement(segment.LinkElementId);
+                }
+                catch
+                {
+                    inner = null;
+                }
+
+                var innerWall = inner as Wall;
+
+                if (innerWall != null && innerWall.WallType != null && innerWall.WallType.Kind == WallKind.Curtain)
+                {
+                    what = "glass wall (nested link)";
+                    return false;
+                }
+
+                bool isWall = inner == null || innerWall != null;
+
+                what = isWall ? "wall (nested link)" : (inner.Category == null ? "unknown" : inner.Category.Name) + " (nested link)";
+                return isWall;
             }
 
-            return floorZ + SPRINKLERLAYOUT.MetresToFeet(fallbackCeilingM);
+            var wall = element as Wall;
+
+            if (wall != null)
+            {
+                if (wall.WallType != null && wall.WallType.Kind == WallKind.Curtain)
+                {
+                    what = "glass wall";
+                    return false;
+                }
+
+                what = "wall";
+                return true;
+            }
+
+            if (element.Category != null &&
+                element.Category.Id.ToValue() == (long)(int)BuiltInCategory.OST_RoomSeparationLines)
+            {
+                what = "separation line";
+                return false;
+            }
+
+            what = element.Category == null ? "unknown" : element.Category.Name;
+            return false;
+        }
+
+        // A door or a window: its footprint's corners in this model's XY,
+        // and its height range
+        private class OpeningBox
+        {
+            public List<SPRINKLERSIDEWALL.P> Corners;
+            public double MinX, MinY, MaxX, MaxY;
+            public double Z0, Z1;
+        }
+
+        private static List<OpeningBox> CollectOpenings(Document doc, Transform toHost)
+        {
+            var list = new List<OpeningBox>();
+
+            try
+            {
+                var categories = new ElementMulticategoryFilter(new List<BuiltInCategory>
+                {
+                    BuiltInCategory.OST_Doors,
+                    BuiltInCategory.OST_Windows
+                });
+
+                foreach (Element element in new FilteredElementCollector(doc)
+                             .WherePasses(categories)
+                             .WhereElementIsNotElementType())
+                {
+                    BoundingBoxXYZ box = element.get_BoundingBox(null);
+
+                    if (box == null)
+                        continue;
+
+                    var corners = new List<XYZ>
+                    {
+                        new XYZ(box.Min.X, box.Min.Y, box.Min.Z),
+                        new XYZ(box.Max.X, box.Min.Y, box.Min.Z),
+                        new XYZ(box.Max.X, box.Max.Y, box.Min.Z),
+                        new XYZ(box.Min.X, box.Max.Y, box.Min.Z)
+                    }.Select(toHost.OfPoint).ToList();
+
+                    double top = toHost.OfPoint(box.Max).Z;
+
+                    list.Add(new OpeningBox
+                    {
+                        Corners = corners.Select(c => new SPRINKLERSIDEWALL.P(c.X, c.Y)).ToList(),
+                        MinX = corners.Min(c => c.X),
+                        MinY = corners.Min(c => c.Y),
+                        MaxX = corners.Max(c => c.X),
+                        MaxY = corners.Max(c => c.Y),
+                        Z0 = Math.Min(corners[0].Z, top),
+                        Z1 = Math.Max(corners[0].Z, top)
+                    });
+                }
+            }
+            catch
+            {
+                // what was read stands
+            }
+
+            return list;
+        }
+
+        // The doors and windows by the room and on its storey - between its
+        // floor and its ceiling - so a door on the floor above is not one
+        private static List<List<SPRINKLERSIDEWALL.P>> OpeningsNear(
+            IEnumerable<OpeningBox> openings, SPRINKLERLAYOUT.RoomShape shape, double floorZ, double ceilingZ)
+        {
+            var near = new List<List<SPRINKLERSIDEWALL.P>>();
+
+            if (shape == null || shape.Outer == null || shape.Outer.Count == 0)
+                return near;
+
+            double reach = SPRINKLERSIDEWALL.OpeningReachFt;
+
+            double minX = shape.Outer.Min(p => p.U) - reach;
+            double minY = shape.Outer.Min(p => p.V) - reach;
+            double maxX = shape.Outer.Max(p => p.U) + reach;
+            double maxY = shape.Outer.Max(p => p.V) + reach;
+
+            foreach (OpeningBox o in openings)
+            {
+                if (o.MaxX < minX || o.MinX > maxX || o.MaxY < minY || o.MinY > maxY)
+                    continue;
+
+                if (o.Z1 <= floorZ + 0.1 || o.Z0 >= ceilingZ)
+                    continue;
+
+                near.Add(o.Corners);
+            }
+
+            return near;
         }
 
         // ==================================================
         // Placing
         // ==================================================
 
+        // Pendent rooms' heads with symbol (hosting as asked); SIDEWALL
+        // rooms' with sideSymbol - on the wall's face where the family must
+        // be hosted, else free and turned to throw into the room
+        // (TurnToThrow; sideTurn = the family type's correction, degrees).
         public static int Place(
             Document hostDoc,
             IEnumerable<RoomPlan> plans,
             FamilySymbol symbol,
             Hosting hosting,
             IEnumerable<long> linkIds,
+            FamilySymbol sideSymbol,
+            int sideTurn,
             out int failed,
             out int hosted,
             out string note)
@@ -638,9 +905,24 @@ namespace ATKINSMEC
 
             note = string.Empty;
 
+            List<RoomPlan> pendent = plans
+                .Where(p => !p.Sidewall && p.Points != null && p.Points.Count > 0)
+                .ToList();
+
+            List<RoomPlan> sidewall = plans
+                .Where(p => p.Sidewall && p.SideHeads != null && p.SideHeads.Count > 0)
+                .ToList();
+
+            if (symbol == null)
+                pendent.Clear();
+
+            if (sideSymbol == null)
+                sidewall.Clear();
+
             bool wantHost =
-                hosting == Hosting.CeilingFace ||
-                (hosting == Hosting.Automatic && NeedsHost(symbol));
+                pendent.Count > 0 &&
+                (hosting == Hosting.CeilingFace ||
+                 (hosting == Hosting.Automatic && NeedsHost(symbol)));
 
             bool mustHost = NeedsHost(symbol);
 
@@ -660,31 +942,49 @@ namespace ATKINSMEC
                 .OrderBy(l => l.Value)
                 .ToList();
 
+            // The ticked links, and the placements the rooms' ceilings were
+            // found in - an ID model's, ticked or not (SPRINKLERROOMS)
+            List<long> faceLinks = (linkIds ?? Enumerable.Empty<long>())
+                .Concat(pendent.Select(p => p.CeilingLinkId).Where(id => id != 0))
+                .Distinct()
+                .ToList();
+
             List<CeilingFace> faces = wantHost
-                ? CollectCeilingFaces(hostDoc, linkIds)
+                ? CollectCeilingFaces(hostDoc, faceLinks)
                 : new List<CeilingFace>();
+
+            var notes = new List<string>();
 
             if (wantHost && faces.Count == 0)
             {
-                note = mustHost
-                    ? "No ceiling faces were found, and this family must be hosted."
-                    : "No ceiling faces were found, so the sprinklers were placed unhosted.";
+                notes.Add(mustHost
+                    ? "No ceiling faces were found, and the pendent family must be hosted."
+                    : "No ceiling faces were found, so the pendent heads were placed unhosted.");
 
                 if (mustHost)
-                    return 0;
+                {
+                    failed += pendent.Sum(p => p.Points.Count);
+                    pendent.Clear();
+                }
             }
+
+            int onWall = 0;
+            int unturned = 0;
 
             using (Transaction t = new Transaction(hostDoc, "Place sprinklers"))
             {
                 t.Start();
 
-                if (!symbol.IsActive)
+                foreach (FamilySymbol s in new[] { pendent.Count > 0 ? symbol : null, sidewall.Count > 0 ? sideSymbol : null })
                 {
-                    symbol.Activate();
-                    hostDoc.Regenerate();
+                    if (s != null && !s.IsActive)
+                    {
+                        s.Activate();
+                        hostDoc.Regenerate();
+                    }
                 }
 
-                foreach (RoomPlan plan in plans)
+                foreach (RoomPlan plan in pendent)
                 {
                     foreach (XYZ point in plan.Points)
                     {
@@ -709,46 +1009,244 @@ namespace ATKINSMEC
                             }
                         }
 
-                        try
-                        {
-                            Level level = LevelUnder(levels, point.Z);
+                        instance = PlaceFree(hostDoc, point, symbol, levels);
 
-                            instance = level == null
-                                ? hostDoc.Create.NewFamilyInstance(
-                                    point,
-                                    symbol,
-                                    StructuralType.NonStructural)
-                                : hostDoc.Create.NewFamilyInstance(
-                                    point,
-                                    symbol,
-                                    level,
-                                    StructuralType.NonStructural);
+                        if (instance != null)
+                            placed++;
+                        else
+                            failed++;
+                    }
+                }
 
-                            if (instance != null)
-                                placed++;
-                            else
-                                failed++;
-                        }
-                        catch
+                // SIDEWALL: hosted on the wall's face, or free and turned -
+                // turned after one regeneration, when every head can say
+                // which way it throws
+                bool sideHosted = NeedsHost(sideSymbol);
+                var toTurn = new List<KeyValuePair<FamilyInstance, XYZ>>();
+
+                foreach (RoomPlan plan in sidewall)
+                {
+                    for (int i = 0; i < plan.SideHeads.Count && i < plan.Points.Count; i++)
+                    {
+                        SPRINKLERSIDEWALL.Head head = plan.SideHeads[i];
+                        XYZ point = plan.Points[i];
+                        XYZ throwTo = new XYZ(head.Throw.X, head.Throw.Y, 0);
+
+                        FamilyInstance instance = sideHosted
+                            ? PlaceOnWall(hostDoc, head, point.Z, sideSymbol, throwTo)
+                            : PlaceFree(hostDoc, point, sideSymbol, levels);
+
+                        if (instance == null)
                         {
                             failed++;
+                            continue;
                         }
+
+                        placed++;
+
+                        if (sideHosted)
+                            onWall++;
+                        else
+                            toTurn.Add(new KeyValuePair<FamilyInstance, XYZ>(instance, throwTo));
+                    }
+                }
+
+                if (toTurn.Count > 0)
+                {
+                    hostDoc.Regenerate();
+
+                    foreach (KeyValuePair<FamilyInstance, XYZ> head in toTurn)
+                    {
+                        if (!TurnToThrow(hostDoc, head.Key, head.Value, sideTurn))
+                            unturned++;
                     }
                 }
 
                 t.Commit();
             }
 
-            if (string.IsNullOrEmpty(note) &&
-                wantHost &&
-                placed > hosted)
+            if (wantHost && faces.Count > 0 && !mustHost)
             {
-                note =
-                    (placed - hosted) +
-                    " sprinkler(s) found no ceiling face and were placed unhosted.";
+                int free = pendent.Sum(p => p.Points.Count) - hosted;
+
+                if (free > 0)
+                    notes.Add(free + " pendent head(s) found no ceiling face and were placed unhosted.");
             }
 
+            if (onWall > 0)
+                notes.Add(onWall + " sidewall head(s) hosted on the wall face.");
+
+            if (unturned > 0)
+                notes.Add(unturned + " sidewall head(s) could not be turned - the family does not say which way it throws.");
+
+            note = string.Join(Environment.NewLine, notes);
+
             return placed;
+        }
+
+        // A head with no host, at the point, on the level under it
+        private static FamilyInstance PlaceFree(
+            Document hostDoc, XYZ point, FamilySymbol symbol, List<KeyValuePair<Level, double>> levels)
+        {
+            try
+            {
+                Level level = LevelUnder(levels, point.Z);
+
+                return level == null
+                    ? hostDoc.Create.NewFamilyInstance(point, symbol, StructuralType.NonStructural)
+                    : hostDoc.Create.NewFamilyInstance(point, symbol, level, StructuralType.NonStructural);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        // A FACE-BASED SIDEWALL HEAD on the room's side of its wall: the side
+        // face nearest the head (the wall's finish face is 100 mm behind it),
+        // at the head's height, the family's X along the wall
+        private static FamilyInstance PlaceOnWall(
+            Document hostDoc, SPRINKLERSIDEWALL.Head head, double z, FamilySymbol symbol, XYZ throwTo)
+        {
+            try
+            {
+                if (head.Link == 0 || head.Id == 0)
+                    return null;
+
+                var link = hostDoc.GetElement(REVITCOMPAT.NewId(head.Link)) as RevitLinkInstance;
+                Document doc = link == null ? null : link.GetLinkDocument();
+
+                if (doc == null)
+                    return null;
+
+                var wall = doc.GetElement(REVITCOMPAT.NewId(head.Id)) as Wall;
+
+                if (wall == null)
+                    return null;
+
+                Transform toHost = link.GetTransform();
+                XYZ local = toHost.Inverse.OfPoint(new XYZ(head.OnWall.X, head.OnWall.Y, z));
+
+                Reference best = null;
+                XYZ bestPoint = null;
+                double bestDistance = double.MaxValue;
+
+                foreach (ShellLayerType shell in new[] { ShellLayerType.Interior, ShellLayerType.Exterior })
+                {
+                    foreach (Reference side in HostObjectUtils.GetSideFaces(wall, shell))
+                    {
+                        var face = wall.GetGeometryObjectFromReference(side) as Face;
+                        IntersectionResult hit = face == null ? null : face.Project(local);
+
+                        if (hit != null && hit.Distance < bestDistance)
+                        {
+                            best = side;
+                            bestPoint = hit.XYZPoint;
+                            bestDistance = hit.Distance;
+                        }
+                    }
+                }
+
+                if (best == null)
+                    return null;
+
+                return hostDoc.Create.NewFamilyInstance(
+                    best.CreateLinkReference(link),
+                    toHost.OfPoint(bestPoint),
+                    new XYZ(-throwTo.Y, throwTo.X, 0),
+                    symbol);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        // TURNS A FREE SIDEWALL HEAD to throw the way wanted: which way it
+        // throws now (ThrowOf), corrected by the family type's turn, is
+        // swung round onto it about the head's own point. False: the head
+        // does not say which way it throws.
+        private static bool TurnToThrow(Document doc, FamilyInstance instance, XYZ wanted, int turnDegrees)
+        {
+            try
+            {
+                XYZ now = ThrowOf(instance);
+                var location = instance.Location as LocationPoint;
+
+                if (now == null || location == null)
+                    return false;
+
+                double t = turnDegrees * Math.PI / 180;
+
+                now = new XYZ(
+                    now.X * Math.Cos(t) - now.Y * Math.Sin(t),
+                    now.X * Math.Sin(t) + now.Y * Math.Cos(t),
+                    0);
+
+                double angle = Math.Atan2(
+                    now.X * wanted.Y - now.Y * wanted.X,
+                    now.X * wanted.X + now.Y * wanted.Y);
+
+                if (Math.Abs(angle) > 1e-6)
+                {
+                    ElementTransformUtils.RotateElement(
+                        doc,
+                        instance.Id,
+                        Line.CreateBound(location.Point, location.Point + XYZ.BasisZ),
+                        angle);
+                }
+
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        // Which way a head throws, flat: AWAY FROM ITS PIPE CONNECTOR where
+        // that lies flat (a horizontal sidewall's inlet points at the wall),
+        // else the family's facing, else its hand
+        private static XYZ ThrowOf(FamilyInstance instance)
+        {
+            try
+            {
+                MEPModel mep = instance.MEPModel;
+                ConnectorSet connectors = mep == null || mep.ConnectorManager == null
+                    ? null
+                    : mep.ConnectorManager.Connectors;
+
+                if (connectors != null)
+                {
+                    foreach (Connector connector in connectors)
+                    {
+                        if (connector.Domain != Domain.DomainPiping)
+                            continue;
+
+                        XYZ z = connector.CoordinateSystem.BasisZ;
+
+                        if (Math.Abs(z.Z) < 0.7)
+                            return new XYZ(-z.X, -z.Y, 0).Normalize();
+                    }
+                }
+            }
+            catch
+            {
+                // the facing, then
+            }
+
+            foreach (XYZ direction in new[] { instance.FacingOrientation, instance.HandOrientation })
+            {
+                if (direction == null)
+                    continue;
+
+                var flat = new XYZ(direction.X, direction.Y, 0);
+
+                if (flat.GetLength() > 1e-6)
+                    return flat.Normalize();
+            }
+
+            return null;
         }
 
         // ==================================================

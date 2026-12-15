@@ -33,6 +33,9 @@ namespace ATKINSMEC
         public HashSet<string> Levels { get; set; }
         public double FallbackCeilingM { get; set; }
 
+        // The interior (ID) models' keyword - SPRINKLERID / SPRINKLERROOMS
+        public string InteriorKeyword { get; set; }
+
         // Zoom
         public XYZ BoxMin { get; set; }
         public XYZ BoxMax { get; set; }
@@ -42,6 +45,10 @@ namespace ATKINSMEC
         public List<SPRINKLERPLAN.RoomPlan> Plans { get; set; }
         public FamilySymbol Symbol { get; set; }
         public SPRINKLERPLAN.Hosting Hosting { get; set; }
+
+        // The sidewall rooms' family type and its turn (SPRINKLERSIDEWALL)
+        public FamilySymbol SideSymbol { get; set; }
+        public int SideTurn { get; set; }
 
         // THE LINKS WHOSE ROOM LEVELS THE WINDOW WANTS, kept apart from
         // Action. The window used to read them straight from a link tick,
@@ -147,14 +154,18 @@ namespace ATKINSMEC
         {
             Document doc = app.ActiveUIDocument.Document;
 
+            SPRINKLERROOMS.Result found;
+
             List<SPRINKLERPLAN.RoomPlan> plans = SPRINKLERPLAN.BuildPlans(
                 doc,
                 LinkIds,
                 Levels,
-                FallbackCeilingM);
+                FallbackCeilingM,
+                InteriorKeyword,
+                out found);
 
             if (Form != null)
-                Form.ReportRooms(plans);
+                Form.ReportRooms(plans, found);
         }
 
         // Brings the room into view. When the active view is a plan of a
@@ -236,6 +247,8 @@ namespace ATKINSMEC
                 Symbol,
                 Hosting,
                 LinkIds,
+                SideSymbol,
+                SideTurn,
                 out failed,
                 out hosted,
                 out note);
