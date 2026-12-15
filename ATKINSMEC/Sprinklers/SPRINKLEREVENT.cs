@@ -46,6 +46,10 @@ namespace ATKINSMEC
         public FamilySymbol Symbol { get; set; }
         public SPRINKLERPLAN.Hosting Hosting { get; set; }
 
+        // The sidewall rooms' family type and its turn (SPRINKLERSIDEWALL)
+        public FamilySymbol SideSymbol { get; set; }
+        public int SideTurn { get; set; }
+
         // THE LINKS WHOSE ROOM LEVELS THE WINDOW WANTS, kept apart from
         // Action. The window used to read them straight from a link tick,
         // outside any API context; it now asks here. A separate slot,
@@ -243,6 +247,8 @@ namespace ATKINSMEC
                 Symbol,
                 Hosting,
                 LinkIds,
+                SideSymbol,
+                SideTurn,
                 out failed,
                 out hosted,
                 out note);

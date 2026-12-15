@@ -50,6 +50,7 @@ namespace ATKINSMEC
             this.colArea = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colFree = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colHazard = new System.Windows.Forms.DataGridViewComboBoxColumn();
+            this.colHead = new System.Windows.Forms.DataGridViewComboBoxColumn();
             this.colCount = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colSpacing = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colPerHead = new System.Windows.Forms.DataGridViewTextBoxColumn();
@@ -58,6 +59,14 @@ namespace ATKINSMEC
             this.colNote = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colShow = new System.Windows.Forms.DataGridViewButtonColumn();
             this.lblFamily = new System.Windows.Forms.Label();
+            this.lblHeads = new System.Windows.Forms.Label();
+            this.lblHeadSel = new System.Windows.Forms.Label();
+            this.cmbHeadSel = new System.Windows.Forms.ComboBox();
+            this.btnHeadSel = new System.Windows.Forms.Button();
+            this.lblSideFamily = new System.Windows.Forms.Label();
+            this.cmbSideFamily = new System.Windows.Forms.ComboBox();
+            this.btnSideSettings = new System.Windows.Forms.Button();
+            this.lblSideInfo = new System.Windows.Forms.Label();
             this.cmbFamily = new System.Windows.Forms.ComboBox();
             this.lblHosting = new System.Windows.Forms.Label();
             this.cmbHosting = new System.Windows.Forms.ComboBox();
@@ -186,13 +195,17 @@ namespace ATKINSMEC
             this.grpHazard.Controls.Add(this.lblSetAll);
             this.grpHazard.Controls.Add(this.cmbSetAll);
             this.grpHazard.Controls.Add(this.btnSetAll);
+            this.grpHazard.Controls.Add(this.lblHeads);
+            this.grpHazard.Controls.Add(this.lblHeadSel);
+            this.grpHazard.Controls.Add(this.cmbHeadSel);
+            this.grpHazard.Controls.Add(this.btnHeadSel);
             this.grpHazard.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) | System.Windows.Forms.AnchorStyles.Right)));
             this.grpHazard.Location = new System.Drawing.Point(12, 194);
             this.grpHazard.Name = "grpHazard";
-            this.grpHazard.Size = new System.Drawing.Size(940, 62);
+            this.grpHazard.Size = new System.Drawing.Size(940, 88);
             this.grpHazard.TabIndex = 1;
             this.grpHazard.TabStop = false;
-            this.grpHazard.Text = "3.  NFPA 13 occupancy hazard";
+            this.grpHazard.Text = "3.  NFPA 13 occupancy hazard and head type";
             //
             // rdoAuto
             //
@@ -246,6 +259,45 @@ namespace ATKINSMEC
             this.btnSetAll.UseVisualStyleBackColor = true;
             this.btnSetAll.Click += new System.EventHandler(this.btnSetAll_Click);
             //
+            // lblHeads
+            //
+            this.lblHeads.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
+            this.lblHeads.Location = new System.Drawing.Point(12, 57);
+            this.lblHeads.Name = "lblHeads";
+            this.lblHeads.Size = new System.Drawing.Size(470, 18);
+            this.lblHeads.TabIndex = 5;
+            this.lblHeads.Text = "Heads: pendent, unless set to sidewall in the Head column or by a room rule.";
+            //
+            // lblHeadSel
+            //
+            this.lblHeadSel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.lblHeadSel.Location = new System.Drawing.Point(494, 57);
+            this.lblHeadSel.Name = "lblHeadSel";
+            this.lblHeadSel.Size = new System.Drawing.Size(130, 18);
+            this.lblHeadSel.TabIndex = 6;
+            this.lblHeadSel.Text = "Head of selected:";
+            //
+            // cmbHeadSel
+            //
+            this.cmbHeadSel.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.cmbHeadSel.FormattingEnabled = true;
+            this.cmbHeadSel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.cmbHeadSel.Location = new System.Drawing.Point(624, 54);
+            this.cmbHeadSel.Name = "cmbHeadSel";
+            this.cmbHeadSel.Size = new System.Drawing.Size(180, 21);
+            this.cmbHeadSel.TabIndex = 7;
+            //
+            // btnHeadSel
+            //
+            this.btnHeadSel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.btnHeadSel.Location = new System.Drawing.Point(814, 52);
+            this.btnHeadSel.Name = "btnHeadSel";
+            this.btnHeadSel.Size = new System.Drawing.Size(114, 26);
+            this.btnHeadSel.TabIndex = 8;
+            this.btnHeadSel.Text = "Apply";
+            this.btnHeadSel.UseVisualStyleBackColor = true;
+            this.btnHeadSel.Click += new System.EventHandler(this.btnHeadSel_Click);
+            //
             // grpRooms
             //
             this.grpRooms.Controls.Add(this.dgvRooms);
@@ -256,9 +308,9 @@ namespace ATKINSMEC
             this.grpRooms.Controls.Add(this.btnRules);
             this.grpRooms.Controls.Add(this.lblChecked);
             this.grpRooms.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) | System.Windows.Forms.AnchorStyles.Left) | System.Windows.Forms.AnchorStyles.Right)));
-            this.grpRooms.Location = new System.Drawing.Point(12, 262);
+            this.grpRooms.Location = new System.Drawing.Point(12, 288);
             this.grpRooms.Name = "grpRooms";
-            this.grpRooms.Size = new System.Drawing.Size(940, 340);
+            this.grpRooms.Size = new System.Drawing.Size(940, 314);
             this.grpRooms.TabIndex = 2;
             this.grpRooms.TabStop = false;
             this.grpRooms.Text = "4.  Rooms and the layout that will be placed";
@@ -279,6 +331,7 @@ namespace ATKINSMEC
             this.colArea,
             this.colFree,
             this.colHazard,
+            this.colHead,
             this.colCount,
             this.colSpacing,
             this.colPerHead,
@@ -292,7 +345,7 @@ namespace ATKINSMEC
             this.dgvRooms.SelectionMode = System.Windows.Forms.DataGridViewSelectionMode.FullRowSelect;
             this.dgvRooms.Name = "dgvRooms";
             this.dgvRooms.RowHeadersVisible = false;
-            this.dgvRooms.Size = new System.Drawing.Size(916, 274);
+            this.dgvRooms.Size = new System.Drawing.Size(916, 248);
             this.dgvRooms.TabIndex = 0;
             this.dgvRooms.CellValueChanged += new System.Windows.Forms.DataGridViewCellEventHandler(this.dgvRooms_CellValueChanged);
             this.dgvRooms.CellContentClick += new System.Windows.Forms.DataGridViewCellEventHandler(this.dgvRooms_CellContentClick);
@@ -334,6 +387,10 @@ namespace ATKINSMEC
             this.colHazard.HeaderText = "Hazard";
             this.colHazard.Name = "colHazard";
             this.colHazard.Width = 95;
+            this.colHead.HeaderText = "Head";
+            this.colHead.Name = "colHead";
+            this.colHead.Width = 125;
+            this.colHead.ToolTipText = "Pendent, or sidewall heads along a wall - \"other wall\" puts them on the opposite one";
             this.colCount.HeaderText = "Heads";
             this.colCount.Name = "colCount";
             this.colCount.ReadOnly = true;
@@ -369,10 +426,51 @@ namespace ATKINSMEC
             this.colShow.Width = 55;
             this.colShow.ToolTipText = "Open this room in the Revit view";
             //
+            // lblSideFamily
+            //
+            this.lblSideFamily.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+            this.lblSideFamily.Location = new System.Drawing.Point(12, 667);
+            this.lblSideFamily.Name = "lblSideFamily";
+            this.lblSideFamily.Size = new System.Drawing.Size(104, 18);
+            this.lblSideFamily.TabIndex = 20;
+            this.lblSideFamily.Text = "Sidewall family:";
+            //
+            // cmbSideFamily
+            //
+            this.cmbSideFamily.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.cmbSideFamily.FormattingEnabled = true;
+            this.cmbSideFamily.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+            this.cmbSideFamily.Location = new System.Drawing.Point(116, 664);
+            this.cmbSideFamily.Name = "cmbSideFamily";
+            this.cmbSideFamily.Size = new System.Drawing.Size(360, 21);
+            this.cmbSideFamily.TabIndex = 21;
+            this.cmbSideFamily.SelectedIndexChanged += new System.EventHandler(this.cmbSideFamily_SelectedIndexChanged);
+            //
+            // btnSideSettings
+            //
+            this.btnSideSettings.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+            this.btnSideSettings.Location = new System.Drawing.Point(496, 662);
+            this.btnSideSettings.Name = "btnSideSettings";
+            this.btnSideSettings.Size = new System.Drawing.Size(150, 25);
+            this.btnSideSettings.TabIndex = 22;
+            this.btnSideSettings.Text = "Sidewall settings...";
+            this.btnSideSettings.UseVisualStyleBackColor = true;
+            this.btnSideSettings.Click += new System.EventHandler(this.btnSideSettings_Click);
+            //
+            // lblSideInfo
+            //
+            this.lblSideInfo.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left) | System.Windows.Forms.AnchorStyles.Right)));
+            this.lblSideInfo.AutoEllipsis = true;
+            this.lblSideInfo.Location = new System.Drawing.Point(656, 667);
+            this.lblSideInfo.Name = "lblSideInfo";
+            this.lblSideInfo.Size = new System.Drawing.Size(296, 18);
+            this.lblSideInfo.TabIndex = 23;
+            this.lblSideInfo.Text = "";
+            //
             // lblFamily
             //
             this.btnAllRooms.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.btnAllRooms.Location = new System.Drawing.Point(12, 302);
+            this.btnAllRooms.Location = new System.Drawing.Point(12, 276);
             this.btnAllRooms.Name = "btnAllRooms";
             this.btnAllRooms.Size = new System.Drawing.Size(110, 25);
             this.btnAllRooms.TabIndex = 1;
@@ -380,7 +478,7 @@ namespace ATKINSMEC
             this.btnAllRooms.UseVisualStyleBackColor = true;
             this.btnAllRooms.Click += new System.EventHandler(this.btnAllRooms_Click);
             this.btnNoRooms.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.btnNoRooms.Location = new System.Drawing.Point(128, 302);
+            this.btnNoRooms.Location = new System.Drawing.Point(128, 276);
             this.btnNoRooms.Name = "btnNoRooms";
             this.btnNoRooms.Size = new System.Drawing.Size(110, 25);
             this.btnNoRooms.TabIndex = 2;
@@ -388,7 +486,7 @@ namespace ATKINSMEC
             this.btnNoRooms.UseVisualStyleBackColor = true;
             this.btnNoRooms.Click += new System.EventHandler(this.btnNoRooms_Click);
             this.btnCheckSel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.btnCheckSel.Location = new System.Drawing.Point(244, 302);
+            this.btnCheckSel.Location = new System.Drawing.Point(244, 276);
             this.btnCheckSel.Name = "btnCheckSel";
             this.btnCheckSel.Size = new System.Drawing.Size(124, 25);
             this.btnCheckSel.TabIndex = 4;
@@ -396,7 +494,7 @@ namespace ATKINSMEC
             this.btnCheckSel.UseVisualStyleBackColor = true;
             this.btnCheckSel.Click += new System.EventHandler(this.btnCheckSel_Click);
             this.btnUncheckSel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.btnUncheckSel.Location = new System.Drawing.Point(374, 302);
+            this.btnUncheckSel.Location = new System.Drawing.Point(374, 276);
             this.btnUncheckSel.Name = "btnUncheckSel";
             this.btnUncheckSel.Size = new System.Drawing.Size(124, 25);
             this.btnUncheckSel.TabIndex = 5;
@@ -407,15 +505,15 @@ namespace ATKINSMEC
             // btnRules
             //
             this.btnRules.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.btnRules.Location = new System.Drawing.Point(504, 302);
+            this.btnRules.Location = new System.Drawing.Point(504, 276);
             this.btnRules.Name = "btnRules";
             this.btnRules.Size = new System.Drawing.Size(116, 25);
             this.btnRules.TabIndex = 6;
-            this.btnRules.Text = "Uncheck rules...";
+            this.btnRules.Text = "Room rules...";
             this.btnRules.UseVisualStyleBackColor = true;
             this.btnRules.Click += new System.EventHandler(this.btnRules_Click);
             this.lblChecked.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left) | System.Windows.Forms.AnchorStyles.Right)));
-            this.lblChecked.Location = new System.Drawing.Point(630, 307);
+            this.lblChecked.Location = new System.Drawing.Point(630, 281);
             this.lblChecked.Name = "lblChecked";
             this.lblChecked.Size = new System.Drawing.Size(298, 18);
             this.lblChecked.TabIndex = 3;
@@ -425,7 +523,7 @@ namespace ATKINSMEC
             this.lblFamily.Name = "lblFamily";
             this.lblFamily.Size = new System.Drawing.Size(104, 18);
             this.lblFamily.TabIndex = 3;
-            this.lblFamily.Text = "Sprinkler family:";
+            this.lblFamily.Text = "Pendent family:";
             //
             // cmbFamily
             //
@@ -501,7 +599,7 @@ namespace ATKINSMEC
             //
             this.btnPlace.Enabled = false;
             this.btnPlace.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnPlace.Location = new System.Drawing.Point(740, 688);
+            this.btnPlace.Location = new System.Drawing.Point(740, 714);
             this.btnPlace.Name = "btnPlace";
             this.btnPlace.Size = new System.Drawing.Size(100, 30);
             this.btnPlace.TabIndex = 7;
@@ -512,7 +610,7 @@ namespace ATKINSMEC
             // btnClose
             //
             this.btnClose.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnClose.Location = new System.Drawing.Point(852, 688);
+            this.btnClose.Location = new System.Drawing.Point(852, 714);
             this.btnClose.Name = "btnClose";
             this.btnClose.Size = new System.Drawing.Size(100, 30);
             this.btnClose.TabIndex = 8;
@@ -523,7 +621,7 @@ namespace ATKINSMEC
             // lblTotals
             //
             this.lblTotals.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left) | System.Windows.Forms.AnchorStyles.Right)));
-            this.lblTotals.Location = new System.Drawing.Point(12, 664);
+            this.lblTotals.Location = new System.Drawing.Point(12, 690);
             this.lblTotals.Name = "lblTotals";
             this.lblTotals.Size = new System.Drawing.Size(940, 20);
             this.lblTotals.TabIndex = 9;
@@ -533,8 +631,12 @@ namespace ATKINSMEC
             //
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(964, 730);
+            this.ClientSize = new System.Drawing.Size(964, 756);
             this.Controls.Add(this.lblTotals);
+            this.Controls.Add(this.lblSideFamily);
+            this.Controls.Add(this.cmbSideFamily);
+            this.Controls.Add(this.btnSideSettings);
+            this.Controls.Add(this.lblSideInfo);
             this.Controls.Add(this.btnClose);
             this.Controls.Add(this.btnPlace);
             this.Controls.Add(this.txtFallback);
@@ -600,6 +702,7 @@ namespace ATKINSMEC
         private System.Windows.Forms.DataGridViewTextBoxColumn colArea;
         private System.Windows.Forms.DataGridViewTextBoxColumn colFree;
         private System.Windows.Forms.DataGridViewComboBoxColumn colHazard;
+        private System.Windows.Forms.DataGridViewComboBoxColumn colHead;
         private System.Windows.Forms.DataGridViewTextBoxColumn colCount;
         private System.Windows.Forms.DataGridViewTextBoxColumn colSpacing;
         private System.Windows.Forms.DataGridViewTextBoxColumn colPerHead;
@@ -608,6 +711,14 @@ namespace ATKINSMEC
         private System.Windows.Forms.DataGridViewTextBoxColumn colNote;
         private System.Windows.Forms.DataGridViewButtonColumn colShow;
         private System.Windows.Forms.Label lblFamily;
+        private System.Windows.Forms.Label lblHeads;
+        private System.Windows.Forms.Label lblHeadSel;
+        private System.Windows.Forms.ComboBox cmbHeadSel;
+        private System.Windows.Forms.Button btnHeadSel;
+        private System.Windows.Forms.Label lblSideFamily;
+        private System.Windows.Forms.ComboBox cmbSideFamily;
+        private System.Windows.Forms.Button btnSideSettings;
+        private System.Windows.Forms.Label lblSideInfo;
         private System.Windows.Forms.ComboBox cmbFamily;
         private System.Windows.Forms.Label lblHosting;
         private System.Windows.Forms.ComboBox cmbHosting;
