@@ -1436,25 +1436,7 @@ namespace ATKINSMEC
                 VENTARRANGE.Row room;
 
                 if (rules != null && rowOf.TryGetValue(air.Key, out room))
-                {
-                    VENTOCCUPANCY.Rule rule = VENTOCCUPANCY.RuleFor(room.Name, inDwelling(air.Key), rules);
-                    string said = VENTOCCUPANCY.Learned.Key(room.Name, inDwelling(air.Key));
-                    string fromSheet;
-
-                    if (row.FreshCategory.Length == 0)
-                        row.FreshSuggested = learned.Fresh.TryGetValue(said, out fromSheet) ? fromSheet : rule == null ? null : NullIfBlank(rule.Fresh);
-
-                    if (row.ExhaustCategory.Length == 0)
-                        row.ExhaustSuggested = learned.Exhaust.TryGetValue(said, out fromSheet) ? fromSheet : rule == null ? null : NullIfBlank(rule.Exhaust);
-
-                    // What the rule adds to its own exhaust category
-                    if (rule != null)
-                    {
-                        row.RuleExhaust = NullIfBlank(rule.Exhaust);
-                        row.RuleUse = NullIfBlank(rule.Use);
-                        row.RuleUnits = rule.Units;
-                    }
-                }
+                    Suggest(row, room.Name, inDwelling(air.Key), rules, learned);
 
                 sheet[air.Key] = row;
             }
@@ -1462,11 +1444,86 @@ namespace ATKINSMEC
             return sheet;
         }
 
+        // A blank category's suggestion, as an export would fill it: what
+        // the sheet gave rooms of that name (none: no sheet), else the
+        // rule's - and what the rule adds to its own exhaust category
+        private static void Suggest(VENTFLOWS.Sheet row, string name, bool inDwelling,
+                                    List<VENTOCCUPANCY.Rule> rules, VENTOCCUPANCY.Learned learned)
+        {
+            VENTOCCUPANCY.Rule rule = VENTOCCUPANCY.RuleFor(name, inDwelling, rules);
+            string said = VENTOCCUPANCY.Learned.Key(name, inDwelling);
+            string fromSheet;
+
+            if (row.FreshCategory.Length == 0)
+                row.FreshSuggested = learned != null && learned.Fresh.TryGetValue(said, out fromSheet) ? fromSheet : rule == null ? null : NullIfBlank(rule.Fresh);
+
+            if (row.ExhaustCategory.Length == 0)
+                row.ExhaustSuggested = learned != null && learned.Exhaust.TryGetValue(said, out fromSheet) ? fromSheet : rule == null ? null : NullIfBlank(rule.Exhaust);
+
+            if (rule != null)
+            {
+                row.RuleExhaust = NullIfBlank(rule.Exhaust);
+                row.RuleUse = NullIfBlank(rule.Use);
+                row.RuleUnits = rule.Units;
+            }
+        }
+
+        // NO SHEET IMPORTED (user, 2026-12-08): a blank row for every room,
+        // so its occupancy can still be chosen in Levels and rooms and a new
+        // workbook exported with it - the rules' suggestions on each
+        private static Dictionary<string, VENTFLOWS.Sheet> BlankFlows(Dictionary<string, List<VENTARRANGE.Row>> rows)
+        {
+            var blank = new Dictionary<string, VENTFLOWS.Sheet>(StringComparer.Ordinal);
+
+            List<VENTOCCUPANCY.Rule> rules = VENTSETTINGS.Occupancy ? VENTOCCUPANCY.Load() : null;
+
+            foreach (VENTARRANGE.Row room in (rows ?? new Dictionary<string, List<VENTARRANGE.Row>>()).Values.SelectMany(r => r))
+            {
+                if (room == null || room.Key == null || blank.ContainsKey(room.Key))
+                    continue;
+
+                var row = new VENTFLOWS.Sheet { NoSheet = true };
+
+                if (rules != null)
+                    Suggest(row, room.Name, !string.IsNullOrEmpty(room.HomeKey), rules, null);
+
+                blank[room.Key] = row;
+            }
+
+            return blank;
+        }
+
+        // The office template's lists, read once (VENTOCCUPANCY.TemplateChoices)
+        private static List<string> _templateFresh;
+        private static List<string> _templateExhaust;
+        private static List<string> _templateUses;
+        private static HashSet<string> _templatePerUnit;
+
+        private static VENTFLOWS.Formulas TemplateFormulas(Dictionary<string, List<VENTARRANGE.Row>> rows)
+        {
+            if (_templateFresh == null)
+                VENTOCCUPANCY.TemplateChoices(out _templateFresh, out _templateExhaust, out _templateUses, out _templatePerUnit);
+
+            return new VENTFLOWS.Formulas
+            {
+                FreshChoices = _templateFresh.Count == 0 ? null : _templateFresh,
+                ExhaustChoices = _templateExhaust.Count == 0 ? null : _templateExhaust,
+                UseChoices = _templateUses == null || _templateUses.Count == 0 ? null : _templateUses,
+                PerUnit = _templatePerUnit,
+                Blank = BlankFlows(rows)
+            };
+        }
+
         // Each room's row in the sheet - the model ID, else name + number +
         // level (VENTSHEET.Resolve) - by room key; null with no sheet
         private static Dictionary<string, VENTSHEET.AirData> SheetRowsOf(Dictionary<string, List<VENTARRANGE.Row>> rows)
         {
-            if (VENTSHEET.LoadedRows == null || rows == null)
+            // NO SHEET is no sheet READ, not only no rows: the terminals'
+            // read (REVITROOMS, Mode.Survey) leaves an EMPTY LoadedRows when
+            // there is no workbook, which read as a sheet of no rooms - the
+            // occupancy with no sheet (Formulas.Blank) was gone after it
+            if (VENTSHEET.LoadedData == null || VENTSHEET.LoadedRows == null ||
+                string.IsNullOrEmpty(VENTSHEET.sheetpath) || rows == null)
                 return null;
 
             var keys = new List<KeyValuePair<string, VENTSHEET.SpaceKey>>();
@@ -1500,7 +1557,15 @@ namespace ATKINSMEC
         {
             Dictionary<string, VENTSHEET.AirData> airOf = SheetRowsOf(rows);
 
-            if (airOf == null || string.IsNullOrEmpty(VENTSHEET.sheetpath) || string.IsNullOrEmpty(VENTSHEET.sheetname))
+            // No sheet imported: the occupancy chosen all the same, from the
+            // office template's lists (user, 2026-12-08)
+            if (airOf == null)
+            {
+                CloseWhatIf();
+                return TemplateFormulas(rows);
+            }
+
+            if (string.IsNullOrEmpty(VENTSHEET.sheetpath) || string.IsNullOrEmpty(VENTSHEET.sheetname))
             {
                 CloseWhatIf();
                 return null;
@@ -1856,12 +1921,30 @@ namespace ATKINSMEC
             RdoAddWorksheet.IsEnabled = imported;
             RdoIntoImported.IsEnabled = imported;
 
+            // Remove, while a workbook is open - or remembered and not opened
+            // (moved, renamed), so it can be forgotten too
+            string remembered = RememberedWorkbook();
+
+            BtnRemoveSheet.Visibility = imported || remembered != null
+                ? System.Windows.Visibility.Visible
+                : System.Windows.Visibility.Collapsed;
+
             if (string.IsNullOrEmpty(VENTSHEET.sheetpath))
             {
-                TxtSheetPath.Text = hasLinks
-                    ? "No file chosen"
-                    : "Tick the linked model(s) first";
+                TxtSheetPath.Text = !hasLinks ? "Tick the linked model(s) first"
+                                  : remembered != null ? Path.GetFileName(remembered) + " (not opened)"
+                                  : "No file chosen";
             }
+        }
+
+        // The workbook this model remembers when none is open now - Capture
+        // keeps it until another is opened or it is removed
+        private string RememberedWorkbook()
+        {
+            return string.IsNullOrEmpty(VENTSHEET.sheetpath) && _saved != null &&
+                   !string.IsNullOrEmpty(_saved.Workbook)
+                ? _saved.Workbook
+                : null;
         }
 
         // ==================================================
@@ -2524,6 +2607,7 @@ namespace ATKINSMEC
             catch (Exception ex)
             {
                 VENTSHEET.LoadedData = null;
+                VENTSHEET.LoadedRows = null;
 
                 TxtSheetInfo.Text = string.Empty;
 
@@ -2551,6 +2635,7 @@ namespace ATKINSMEC
             _filling = false;
 
             VENTSHEET.LoadedData = null;
+            VENTSHEET.LoadedRows = null;
             VENTSHEET.sheetname = null;
             VENTSHEET.sheetpath = null;
 
@@ -2558,6 +2643,49 @@ namespace ATKINSMEC
             TxtSheetInfo.Text = string.Empty;
 
             RefreshLevels();
+        }
+
+        // THE WORKBOOK TAKEN OFF THIS MODEL (user, 2026-12-14: "put an
+        // option to remove attached excel sheet"): back to no sheet, as a
+        // model never given one - its occupancy chosen from the office
+        // template's lists, the export to a new workbook. The file on disk
+        // is not touched, and it is forgotten for this model (Capture would
+        // otherwise keep the one remembered).
+        private void BtnRemoveSheet_Click(object sender, RoutedEventArgs e)
+        {
+            string path = !string.IsNullOrEmpty(VENTSHEET.sheetpath)
+                ? VENTSHEET.sheetpath
+                : RememberedWorkbook();
+
+            if (string.IsNullOrEmpty(path))
+                return;
+
+            MessageBoxResult go = MessageBox.Show(
+                this,
+                "Remove " + Path.GetFileName(path) + " from AUTOVENT?" +
+                Environment.NewLine + Environment.NewLine +
+                "The file is not deleted.",
+                "AUTOVENT",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Question);
+
+            if (go != MessageBoxResult.OK)
+                return;
+
+            if (_saved != null)
+            {
+                _saved.Workbook = string.Empty;
+                _saved.Worksheet = string.Empty;
+                _saved.ExportSheet = string.Empty;
+            }
+
+            // The sheet's read, its rows and the levels rebuilt on none -
+            // Levels and rooms, if open, refilled with no sheet
+            ClearSheet();
+
+            SaveSettings();
+
+            Status("Workbook removed.", false);
         }
 
         // ==================================================

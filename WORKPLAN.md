@@ -1,5 +1,97 @@
 # Work plan — state and next steps
 
+## SPRINKLERS: ID rooms inside ARCH rooms; clear height floor finish to ceiling - 2026-12-15
+
+User: "use the redundant room method that was used in the autovent to
+link the ID rooms that are found inside the ARCH rooms, from the ceiling
+inside ID room or the arch room the addin should determine the clear
+height from the finishing floor to the ceiling". Discussed first (the
+user's standing rule); the user said yes to four points:
+
+1. ID rooms cover less than 95 % of an ARCH room -> the ARCH room stays
+   listed, UNCHECKED, note "ID rooms cover N% of it".
+2. An ID room inside no ARCH room is listed only when its model is ticked.
+3. Finished floor = the top of the floor finish under the room (ID model
+   first, then ARCH) within 300 mm of the room's floor (an ID room in an
+   ARCH room: the higher of the two room floors); none = that floor.
+4. Ceiling = the ceiling's real UNDERSIDE at the room's point (faces, not
+   the box), ID model first, then ARCH; the lowest one over the floor.
+   A bulkhead under the point gives the whole room its height (one
+   height a room, for now).
+
+- "Interior (ID) models:" box in the source group (default `IND, ID`,
+  AUTOVENT's rule, saved on this PC in `sprinkler_settings.txt`; blank =
+  off). Interior models are searched WHETHER TICKED OR NOT while an ARCH
+  model is ticked. Pairing = AUTOVENT's points + same-storey rule.
+- Grid: "In ARCH room" column; "Clear m" (tooltip: where floor and
+  ceiling came from). Rows: by floor, an ARCH room then its ID rooms.
+- `ATKINSMEC_sprinklers_log.txt` on every listing: pairs, rooms left
+  out and why, every room's floor and ceiling.
+- `sprinklerruletest` covers SPRINKLERID (6 mutations caught); built
+  2022 / 2025 / 2027 + AutoVent edition. **Never run in Revit**: the face
+  reading (`SPRINKLERROOMS.ReadFaces`), the pairing on a real ID model and
+  the ceiling hosting on an ID ceiling are untried. Risk carried over from
+  before: a ceiling above the room's top (+150 mm) is ignored - a room
+  left at Revit's default 2438 mm height under a 2.7 m ceiling reads "no
+  ceiling found". To try: tick the ARCH model, List rooms - ID rooms show
+  under their ARCH room; read the log.
+
+## SPRINKLERS: electrical / IDF rooms unchecked by rules; links by model - 2026-12-15
+
+User: "for the sprinklers addin, make a rule window like the autovent to
+uncheck the elec. rooms and IDF rooms automatically from the list", then
+"also make it list the links models itself no the link instances".
+
+- **Uncheck rules...** (bottom of the rooms list, beside Uncheck
+  selected) opens the rules window - AUTOVENT's occupancy rules window,
+  same look: a row per rule (Room: Name / Number, Match: contains /
+  equals, Words, ✕), Add rule, Reset to defaults, Try a room, OK /
+  Cancel. Built in: name contains ELEC, name contains IDF. List rooms
+  leaves every room a rule fits unchecked, its name grey, the rule on
+  hover; the counts say how many. Saved on this PC (not per model).
+- The links list has one row per linked model ("(placed 3 times)" when
+  it is); ticking it lists every placement's rooms, as ticking every
+  placement did.
+- A refill no longer re-decides the ticks: switching the hazard mode back
+  to automatic re-ticked every room, and Apply on selected rows unchecked
+  every OTHER room. Both now keep the ticks as they stand.
+- `sprinklerruletest` (Revit-free) passes in the cloud; built 2022 /
+  2025 / 2027 there. **The rules window has not been opened (WPF, needs
+  the PC) and nothing has run in Revit.** To try: SPRINKLERS → tick the
+  arch model → List rooms - ELEC / IDF rooms unchecked; Uncheck rules...
+  → add "SERVER" → OK - server rooms uncheck at once.
+
+## Rebuild.cmd - one double-click to rebuild after a change - 2026-12-14
+
+User: "is there a file that i can use to rebuild the addin every time
+there is a modification instead of asking you every time to rebuild it?"
+`build-all.ps1` / `build-installer.ps1` existed but need a PowerShell
+command line. **`Rebuild.cmd`** at the root runs `tools\rebuild.ps1`
+(see CLAUDE.md, Build). Run end to end in the cloud with PowerShell 7 on
+Linux: all six built, deploy hash-checked, installer + dated copy made;
+and every failure path (sync offline, a compile error, Revit open with C
+and Q, a version not updated, the installer failing) on a throwaway
+copy. **Not yet run on the PC** (Windows PowerShell 5.1, double-click).
+
+## AUTOVENT: "Airflow for Balancing" a % of the exhaust - 2026-12-08
+
+User: "when user enters percentage value in that column it will
+automatically override the fresh air value for that room and that
+percentage value will be a percent of the exhaust air flow assigned ...
+this value shall not be assigned to any air terminals, its just an air
+balancing value for the space". Asked whether the balanced fresh air goes
+to the room's fresh air terminals: **"No, sheet only"**. `VENTBALANCE`:
+exports and updates make fresh air (AA) = CEILING(% x total exhaust (AM),
+5) where AL holds a %; AM no longer reads AL; AL formatted %; an update
+moves an old balancing AIRFLOW into a note on its cell. AUTOVENT reads
+the fresh air less that balancing air (terminals, endcaps, Write, Levels
+and rooms' Sheet / New values columns). officetest 659 (24 new, five
+mutations caught). Built 2022 / 2025 / 2027 and the AUTOVENT-only
+edition in the cloud. **Not run in Revit; the window not opened.** Open
+point: Levels and rooms' Sheet column shows the terminals' fresh air (0
+for a room balanced on its own), not the sheet's - a note there would
+need VENTROOMSWINDOW (PR 7 has it open).
+
 ## NEXT: an AUTOVENT video presentation, recorded in Camtasia with Revit open - planned 2026-10-07
 
 **The user wants a video of AUTOVENT working inside Revit, recorded with
@@ -101,6 +193,20 @@ apartments log is still 2026-11-18's).
   own AR link (not loaded in ours)? The apartments log now counts them
   per placement ("NO AREA ... not searched") once a link is ticked
   Redundant rooms.
+## AUTOVENT: occupancy chosen with no sheet imported - 2026-12-08
+
+User: "occupancy category should be editable when using the addin
+without importing the excel sheet". Levels and rooms showed the
+Occupancy columns only with a sheet. Now, with none: the columns show,
+one click opens the office template's list (categories, use) or a number
+box; an untouched cell shows the rule's category grey; Occupancy from
+rules fills blanks; "Clear occupancy" undoes. No New values / Calculation
+without a sheet (nothing to calculate with). **Export → a new workbook (or
+a worksheet added) writes the choices** before the rules fill the
+blanks; an update of an imported sheet still never writes them.
+officetest 648 (OccupancyChosenTest, 7 checks; a mutation caught). Built
+2022 / 2025 / 2027 in the cloud. **The window is not run** (WPF, needs the
+PC: arrangeflowtest builds, not run) **and nothing in Revit.**
 
 ## INSULATOR: DUCT INSULATION renamed, pipes added - 2026-11-18 (night)
 

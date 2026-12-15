@@ -161,8 +161,11 @@ namespace ATKINSMEC
 
         public class AirData
         {
+            // The fresh air its terminals are given - the sheet's less any
+            // balancing air (BalancingAir, VENTBALANCE: the sheet's only)
             public double FreshAir { get; set; }
             public double ExhaustAir { get; set; }
+            public double BalancingAir { get; set; }
 
             // MERGED ROOMS (VENTROWS.MergeAir): the address of the merge
             // its fresh air / extract cell is part of, when that merge runs
@@ -294,7 +297,8 @@ namespace ATKINSMEC
 
             // Beside the exhaust category: "Nature of use / operation"
             // (which of Table 6-4's per-unit rates), "Over-ride ASHRAE
-            // Value?" and "Airflow for Balancing" (the override itself)
+            // Value?" and "Airflow for Balancing" (a % of the room's exhaust
+            // that sets its fresh air since 2026-12-08 - VENTBALANCE)
             public int UseCol { get; set; }
             public int OverrideCol { get; set; }
             public int BalancingCol { get; set; }
@@ -464,6 +468,12 @@ namespace ATKINSMEC
                         Use = TextAt(xlWorksheet, i, layout.UseCol),
                         Row = i
                     };
+
+                    // A % in "Airflow for Balancing": that fresh air is the
+                    // sheet's only - no terminal is given it (VENTBALANCE)
+                    double terminals = VENTBALANCE.ForTerminals(xlWorksheet, layout, i, value.FreshAir);
+                    value.BalancingAir = value.FreshAir - terminals;
+                    value.FreshAir = terminals;
 
                     dict[key] = value;
                     rows.Add(new KeyValuePair<SpaceKey, AirData>(key, value));

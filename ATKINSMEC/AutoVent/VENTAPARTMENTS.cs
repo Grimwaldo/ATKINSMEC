@@ -540,7 +540,9 @@ namespace ATKINSMEC
         // mm lower. Higher points find it; the same-storey rule
         // (Map.Settle) still decides whether it counts, so a point that
         // reaches the floor above cannot put a room under it.
-        private static List<XYZ> PointsOf(Room room)
+        // internal: SPRINKLERS asks its interior rooms at the same points
+        // (SPRINKLERROOMS.Pair)
+        internal static List<XYZ> PointsOf(Room room)
         {
             const double Low = 0.5;                      // 152 mm
             double[] higher = { 1.0 / 0.3048, 1.5 / 0.3048 };

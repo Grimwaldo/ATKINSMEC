@@ -40,8 +40,21 @@ namespace ATKINSMEC
             // READ HERE, inside the command's API context. Load would
             // happen to work too - WinForms raises it inside Show() - but
             // that is an accident of timing, not a promise.
-            _links = RVTLINKSELECTION.GetLinks(doc);
+            // ONE ROW PER LINKED MODEL, not per placement (user,
+            // 2026-12-15) - SPRINKLERUNCHECK.Models
+            _models = SPRINKLERUNCHECK.Models(
+                RVTLINKSELECTION.GetLinks(doc)
+                    .Select(l => new KeyValuePair<long, string>(l.Id, l.Name)));
+
             _symbols = SPRINKLERPLAN.GetSprinklerSymbols(doc);
+
+            // The rooms to list unchecked - electrical, IDF (user,
+            // 2026-12-15); a file on this PC, not the model
+            _rules = SPRINKLERUNCHECK.Load();
+
+            // The words naming the interior (ID) models, AUTOVENT's
+            // "IND, ID" by default; a file on this PC
+            _interiorKeyword = SPRINKLERID.LoadKeyword();
 
             // What the window says about each family, read now - the
             // family list and the Place confirmation used to ask the
@@ -73,11 +86,20 @@ namespace ATKINSMEC
             get { return _doc; }
         }
 
-        private readonly List<RVTLINKSELECTION.LinkItem> _links;
+        // The linked models, each with every placement of it
+        private readonly List<SPRINKLERUNCHECK.LinkModel> _models;
+
+        // The rules that list a room unchecked (Uncheck rules...)
+        private List<SPRINKLERUNCHECK.Rule> _rules;
+
+        // The interior (ID) models' keyword (txtInterior); blank = none
+        private string _interiorKeyword;
 
         // EACH LINK'S ROOM LEVELS, read once through the external event
         // (SPRINKLEREVENT.ReadLevels) - never from the window's own
-        // handlers, which are outside any API context
+        // handlers, which are outside any API context. Keyed by placement;
+        // a model is read on its first placement only, the level names
+        // being its own document's.
         private readonly Dictionary<long, List<string>> _levelsOf =
             new Dictionary<long, List<string>>();
 
@@ -106,9 +128,13 @@ namespace ATKINSMEC
         // Called back from the external event
         // ==================================================
 
-        public void ReportRooms(List<SPRINKLERPLAN.RoomPlan> plans)
+        public void ReportRooms(
+            List<SPRINKLERPLAN.RoomPlan> plans,
+            SPRINKLERROOMS.Result found)
         {
             _plans = plans ?? new List<SPRINKLERPLAN.RoomPlan>();
+
+            ShowFound(found);
 
             FillGrid();
 
@@ -117,6 +143,7 @@ namespace ATKINSMEC
             this.Cursor = Cursors.Default;
 
             int unrecognised = _plans.Count(p => !p.HazardRecognised);
+            int ruled = _plans.Count(p => RuleOf(p) != null);
 
             lblSourceInfo.Text =
                 $"{_plans.Count} room(s) listed." +
@@ -124,6 +151,10 @@ namespace ATKINSMEC
                     ? Environment.NewLine +
                       $"{unrecognised} name(s) not recognised - " +
                       "check their hazard."
+                    : string.Empty) +
+                (ruled > 0
+                    ? Environment.NewLine +
+                      $"{ruled} unchecked by the rules."
                     : string.Empty);
         }
 
@@ -155,8 +186,12 @@ namespace ATKINSMEC
 
         private void SPRINKLERForm_Load(object sender, EventArgs e)
         {
-            foreach (RVTLINKSELECTION.LinkItem link in _links)
-                clbLinks.Items.Add(link);
+            foreach (SPRINKLERUNCHECK.LinkModel model in _models)
+                clbLinks.Items.Add(model);
+
+            // Raises TextChanged, which shows the ID models found
+            txtInterior.Text = _interiorKeyword;
+            ShowInterior();
 
             foreach (SPRINKLERRULES.HazardRule rule in SPRINKLERRULES.Rules)
             {
@@ -371,27 +406,33 @@ namespace ATKINSMEC
             this.BeginInvoke(new Action(RefreshLevels));
         }
 
+        private List<SPRINKLERUNCHECK.LinkModel> CheckedModels()
+        {
+            return clbLinks.CheckedItems
+                .OfType<SPRINKLERUNCHECK.LinkModel>()
+                .ToList();
+        }
+
+        // EVERY PLACEMENT of the ticked models: listing and placing still
+        // work link instance by link instance
         private List<long> CheckedLinkIds()
         {
-            var ids = new List<long>();
-
-            foreach (object item in clbLinks.CheckedItems)
-            {
-                var link = item as RVTLINKSELECTION.LinkItem;
-
-                if (link != null)
-                    ids.Add(link.Id);
-            }
-
-            return ids;
+            return CheckedModels()
+                .SelectMany(m => m.Ids)
+                .Distinct()
+                .ToList();
         }
 
         // The ticked links' floors that have rooms, from what was read.
         // A link not read yet is asked for, and the list is rebuilt when
-        // its floors arrive (ReportLevels).
+        // its floors arrive (ReportLevels). One placement a model: its
+        // floors are its document's, the same in every placement.
         private void RefreshLevels()
         {
-            List<long> ids = CheckedLinkIds();
+            List<long> ids = CheckedModels()
+                .Where(m => m.Ids.Count > 0)
+                .Select(m => m.Ids[0])
+                .ToList();
 
             List<long> missing = ids.Where(id => !_levelsOf.ContainsKey(id)).ToList();
 
@@ -467,8 +508,79 @@ namespace ATKINSMEC
             _handler.LinkIds = ids;
             _handler.Levels = levels;
             _handler.FallbackCeilingM = FallbackCeiling();
+            _handler.InteriorKeyword = _interiorKeyword;
+
+            SPRINKLERID.SaveKeyword(_interiorKeyword);
 
             _event.Raise();
+        }
+
+        // ==================================================
+        // Interior (ID) models
+        // ==================================================
+
+        private void txtInterior_TextChanged(object sender, EventArgs e)
+        {
+            _interiorKeyword = txtInterior.Text.Trim();
+            ShowInterior();
+        }
+
+        private void txtInterior_Leave(object sender, EventArgs e)
+        {
+            SPRINKLERID.SaveKeyword(_interiorKeyword);
+        }
+
+        // Which linked models the keyword names as interior (ID) models
+        private void ShowInterior()
+        {
+            lblInterior.ForeColor = System.Drawing.SystemColors.ControlText;
+
+            if (SPRINKLERID.Off(_interiorKeyword))
+            {
+                lblInterior.Text = "None - rooms listed as each model has them.";
+                return;
+            }
+
+            List<string> named = _models
+                .Where(m => SPRINKLERID.IsInterior(m.Name, _interiorKeyword))
+                .Select(m => m.Name)
+                .ToList();
+
+            lblInterior.Text = named.Count == 0
+                ? "No linked model is named so."
+                : "ID: " + string.Join(", ", named) +
+                  " - their rooms replace the ARCH rooms they stand in.";
+        }
+
+        // After a listing: what the ID rooms did (the details are in
+        // ATKINSMEC_sprinklers_log.txt)
+        private void ShowFound(SPRINKLERROOMS.Result found)
+        {
+            if (found == null || found.InteriorModels.Count == 0)
+            {
+                ShowInterior();
+                return;
+            }
+
+            var parts = new List<string>
+            {
+                found.Paired + " ID room(s) in ARCH rooms",
+                found.Replaced + " ARCH room(s) replaced"
+            };
+
+            if (found.PartlyCovered > 0)
+                parts.Add(found.PartlyCovered + " partly covered, kept unchecked");
+
+            if (found.Outside > 0)
+                parts.Add(found.Outside + " ID room(s) in no ARCH room");
+
+            if (found.OtherStorey > 0)
+                parts.Add(found.OtherStorey + " in an ARCH room on another floor only");
+
+            lblInterior.Text =
+                "ID: " + string.Join(", ", found.InteriorModels) + Environment.NewLine +
+                string.Join("; ", parts) + ". Details: " +
+                SPRINKLERROOMS.LogName;
         }
 
         // Brings the chosen room into view in Revit
@@ -529,7 +641,22 @@ namespace ATKINSMEC
             FillGrid(null);
         }
 
-        // keepChecked = the room keys to tick; null ticks every room
+        // The rule that lists this room unchecked, or null
+        private SPRINKLERUNCHECK.Rule RuleOf(SPRINKLERPLAN.RoomPlan plan)
+        {
+            return SPRINKLERUNCHECK.RuleFor(plan.RoomName, plan.RoomNumber, _rules);
+        }
+
+        // The rooms checked now, to keep through a refill
+        private HashSet<string> CheckedKeys()
+        {
+            return new HashSet<string>(CheckedPlans().Select(p => p.Key));
+        }
+
+        // keepChecked = the room keys to tick; null = a new listing: every
+        // room but those the rules uncheck (SPRINKLERUNCHECK). A refill
+        // (the hazard mode, Apply) passes the ticks as they stand - it
+        // used to tick every room again, the rules' ones too.
         private void FillGrid(HashSet<string> keepChecked)
         {
             _loading = true;
@@ -538,14 +665,20 @@ namespace ATKINSMEC
 
             foreach (SPRINKLERPLAN.RoomPlan plan in _plans)
             {
-                bool use = keepChecked == null ||
-                           keepChecked.Contains(plan.Key);
+                SPRINKLERUNCHECK.Rule ruled = RuleOf(plan);
+
+                // A new listing also leaves unchecked an ARCH room its ID
+                // rooms cover only partly (SPRINKLERID.Covered)
+                bool use = keepChecked == null
+                    ? ruled == null && !plan.StartUnchecked
+                    : keepChecked.Contains(plan.Key);
 
                 int row = dgvRooms.Rows.Add(
                     use,
                     plan.LevelName,
                     plan.RoomNumber,
                     plan.RoomName,
+                    plan.Inside,
                     plan.AreaM2.ToString("N1"),
                     plan.FreeAreaM2.ToString("N1"),
                     SPRINKLERRULES.RuleFor(plan.Hazard).Name,
@@ -559,6 +692,10 @@ namespace ATKINSMEC
                 dgvRooms.Rows[row].Tag = plan;
 
                 dgvRooms.Rows[row].Cells[Col("colNote")].ToolTipText = NoteTip(plan.Note);
+
+                dgvRooms.Rows[row].Cells[Col("colCeiling")].ToolTipText = HeightTip(plan);
+
+                ShowRule(dgvRooms.Rows[row], ruled);
 
                 if (!plan.HazardRecognised)
                 {
@@ -591,6 +728,22 @@ namespace ATKINSMEC
             UpdateSetAllLabel();
         }
 
+        // A room a rule fits: its name grey, the rule on hover over the tick
+        // and the name
+        private void ShowRule(DataGridViewRow row, SPRINKLERUNCHECK.Rule rule)
+        {
+            string tip = rule == null
+                ? string.Empty
+                : "Unchecked by the rule: " + SPRINKLERUNCHECK.Say(rule);
+
+            row.Cells[Col("colUse")].ToolTipText = tip;
+            row.Cells[Col("colName")].ToolTipText = tip;
+
+            row.Cells[Col("colName")].Style.ForeColor = rule == null
+                ? System.Drawing.Color.Empty
+                : System.Drawing.SystemColors.GrayText;
+        }
+
         // THE NOTES, one per line and each with what it means. The cell
         // wraps and the column takes the window's spare width, but four
         // notes and their reasons are more than any cell has room for -
@@ -614,13 +767,31 @@ namespace ATKINSMEC
                     : part.Contains("dropped")
                         ? "its cell had no clear spot left for it"
                     : part == "no ceiling found"
-                        ? "no ceiling over this room in the linked model - heads go at the fallback height below"
+                        ? "no ceiling over this room's point in the ID or ARCH model - heads go at the fallback height below"
+                    : part.StartsWith("ID rooms cover")
+                        ? "the ID rooms inside it leave part of it out, so it is listed too, unchecked - check it if that part needs heads"
                     : null;
 
                 lines.Add(why == null ? part : part + " - " + why);
             }
 
             return string.Join(Environment.NewLine, lines);
+        }
+
+        // Where the clear height came from: floor finish to ceiling
+        private static string HeightTip(SPRINKLERPLAN.RoomPlan plan)
+        {
+            string floor =
+                plan.FloorFrom == "ID floor" ? "From the top of the ID model's floor finish"
+                : plan.FloorFrom == "ARCH floor" ? "From the top of the ARCH model's floor finish"
+                : "From the room's floor (no floor finish found)";
+
+            string ceiling =
+                plan.CeilingFrom == "ID ceiling" ? "to the underside of the ID model's ceiling."
+                : plan.CeilingFrom == "ARCH ceiling" ? "to the underside of the ARCH model's ceiling."
+                : "- no ceiling found, the fallback height.";
+
+            return floor + " " + ceiling;
         }
 
         private void UpdateTotals()
@@ -633,8 +804,14 @@ namespace ATKINSMEC
             int gaps = chosen.Count(
                 p => p.SprinklerCount > 0 && p.Coverage < 0.99);
 
+            int ruledOut = _plans.Count(p => RuleOf(p) != null) -
+                           chosen.Count(p => RuleOf(p) != null);
+
             lblChecked.Text =
-                $"{chosen.Count} of {_plans.Count} room(s) checked.";
+                $"{chosen.Count} of {_plans.Count} room(s) checked." +
+                (ruledOut > 0
+                    ? $"  {ruledOut} unchecked by the rules."
+                    : string.Empty);
 
             lblTotals.Text =
                 $"Checked: {chosen.Count} room(s), {area:N0} m2, " +
@@ -700,7 +877,7 @@ namespace ATKINSMEC
                     Recalculate(plan);
                 }
 
-                FillGrid();
+                FillGrid(CheckedKeys());
             }
         }
 
@@ -733,8 +910,7 @@ namespace ATKINSMEC
 
             try
             {
-                var selected = new HashSet<string>(
-                    chosen.Select(p => p.Key));
+                HashSet<string> ticked = CheckedKeys();
 
                 foreach (SPRINKLERPLAN.RoomPlan plan in chosen)
                 {
@@ -744,7 +920,9 @@ namespace ATKINSMEC
                     Recalculate(plan);
                 }
 
-                FillGrid(selected);
+                // The ticks as they were - applying a hazard to the
+                // selected rows used to uncheck every other room
+                FillGrid(ticked);
             }
             finally
             {
@@ -922,6 +1100,69 @@ namespace ATKINSMEC
         private void btnClose_Click(object sender, EventArgs e)
         {
             this.Close();
+        }
+
+        // ==================================================
+        // Uncheck rules...
+        // ==================================================
+
+        // The rules window (SPRINKLERUNCHECKDIALOG, WPF), over this one. OK
+        // saves the rules on this PC and puts them to the rooms listed now:
+        // a room a rule newly fits is unchecked, one no rule fits any more
+        // is checked again, every other tick stands (SPRINKLERUNCHECK.After).
+        private void btnRules_Click(object sender, EventArgs e)
+        {
+            var dialog = new SPRINKLERUNCHECKDIALOG(_rules);
+
+            new System.Windows.Interop.WindowInteropHelper(dialog).Owner = this.Handle;
+
+            if (dialog.ShowDialog() != true || dialog.Result == null)
+                return;
+
+            List<SPRINKLERUNCHECK.Rule> before = _rules;
+
+            if (dialog.BackToDefaults)
+            {
+                SPRINKLERUNCHECK.Forget();
+                _rules = SPRINKLERUNCHECK.Defaults();
+            }
+            else
+            {
+                _rules = dialog.Result;
+
+                if (!SPRINKLERUNCHECK.Save(_rules))
+                {
+                    MessageBox.Show(
+                        "The rules could not be saved to " +
+                        SPRINKLERUNCHECK.DefaultPath +
+                        ". They apply until this window is closed.",
+                        "SPRINKLERS");
+                }
+            }
+
+            _loading = true;
+
+            foreach (DataGridViewRow row in dgvRooms.Rows)
+            {
+                var plan = row.Tag as SPRINKLERPLAN.RoomPlan;
+
+                if (plan == null)
+                    continue;
+
+                SPRINKLERUNCHECK.Rule now = RuleOf(plan);
+
+                bool was = SPRINKLERUNCHECK.RuleFor(
+                    plan.RoomName, plan.RoomNumber, before) != null;
+
+                row.Cells[Col("colUse")].Value =
+                    SPRINKLERUNCHECK.After(IsChecked(row), was, now != null);
+
+                ShowRule(row, now);
+            }
+
+            _loading = false;
+
+            UpdateTotals();
         }
     }
 }

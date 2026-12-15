@@ -1666,6 +1666,40 @@ internal static class Program
                 Showing(ListOf(d)).EndsWith("level LEVEL 04,4:2,4:1") && _arranged == before + 2);
         });
 
+        // SEVERAL PICKED ROWS MOVE TOGETHER (user, 2026-12-08): each within
+        // its own level and container, in their order; a container's picked
+        // units go with it; the picks stay picked. No sheet: its merges
+        // would hold 2:1 and 2:2 together
+        Run(Make(null, null, sheet: false), d =>
+        {
+            ListBox list = ListOf(d);
+            int before = _arranged;
+
+            PickLines(list, Item(list, "1:2"), ContainerItem(list, "A2"), Item(list, "3:2"), Item(list, "4:2"));
+
+            Check("Move up is on with several rows picked", Field<Button>(d, "_up").IsEnabled);
+
+            Call(d, "MovePicked", -1);
+
+            Check("several picked move up together, each in its own level: " + Showing(ListOf(d)),
+                Showing(ListOf(d)) == "level LEVEL 03,1:2,1:1,apt A2,3:1,3:2,apt A1,2:1,2:2,2:3,level LEVEL 04,4:2,4:1" &&
+                _arranged == before + 1 && ListOf(d).SelectedItems.Count == 4);
+
+            list = ListOf(d);
+            PickLines(list, Item(list, "2:2"), Item(list, "2:3"));
+            Call(d, "MovePicked", -1);
+
+            Check("two units of a container move up together within it: " + Showing(ListOf(d)),
+                Showing(ListOf(d)).Contains("apt A1,2:2,2:3,2:1,level LEVEL 04"));
+
+            list = ListOf(d);
+            PickLines(list, Item(list, "2:2"), Item(list, "2:3"));
+            Call(d, "MovePicked", -1);
+
+            Check("...and at the top they stay where they are", Showing(ListOf(d)).Contains("apt A1,2:2,2:3,2:1,level LEVEL 04") &&
+                _arranged == before + 2);
+        });
+
         // The Model's merges: an FCU group takes its rooms out of any other
         // merge; merges it does not touch are kept
         int notUsed;

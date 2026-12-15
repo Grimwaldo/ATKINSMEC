@@ -330,6 +330,13 @@ namespace ATKINSMEC
             if (done.Merged > 0)
                 report.AppendLine(done.Merged + " merged group(s): their fresh air, or extract, as one total.");
 
+            if (done.Balance.Balancing.Length > 0)
+                report.AppendLine(VENTBALANCE.Said(done.Balance));
+
+            if (done.Balance.Moved.Count > 0)
+                report.AppendLine(done.Balance.Moved.Count + " airflow(s) found in it from before were cleared, " +
+                                  "each kept in a note on its cell (listed above).");
+
             report.AppendLine();
             report.Append("Saved to: " + TargetPath);
 
@@ -404,6 +411,16 @@ namespace ATKINSMEC
                    saved;
         }
 
+        // A room's occupancy chosen in Levels and rooms; null none
+        private static VENTARRANGE.RoomOccupancy ChosenFor(string roomKey)
+        {
+            VENTARRANGE.RoomOccupancy chosen;
+
+            return roomKey != null && VENTARRANGE.Current.Occupancy.TryGetValue(roomKey, out chosen) && chosen != null && !chosen.IsEmpty
+                ? chosen.Copy()
+                : null;
+        }
+
         // How many occupancy categories the last export filled - said on
         // screen, in one line, so they get checked
         public static int LastFilled;
@@ -412,6 +429,18 @@ namespace ATKINSMEC
         private static string Occupancy(VENTOCCUPANCY.Filled filled, int dwellingFixed, VENTOCCUPANCY.Kitchen kitchen)
         {
             var said = new StringBuilder();
+
+            // Chosen in Levels and rooms - a new workbook or worksheet only
+            if (filled.Chosen > 0 || filled.ChosenMissing.Count > 0)
+            {
+                said.Append("\r\n\r\nOccupancy chosen in Levels and rooms: " + filled.Chosen + " room(s) written.");
+
+                if (filled.ChosenMissing.Count > 0)
+                {
+                    said.Append("\r\n    Not in this sheet's lists, so not written: " +
+                                string.Join(", ", filled.ChosenMissing.OrderBy(m => m)));
+                }
+            }
 
             said.Append("\r\n\r\nOccupancy categories: ");
 
@@ -715,7 +744,12 @@ namespace ATKINSMEC
                         Apartment = apartment == null ? null : VENTARRANGE.Current.NameOf(apartment.Key, apartment.Name),
                         ApartmentNumber = apartment == null ? null : apartment.Number,
                         Keep = keep,
-                        InDwelling = inDwelling
+                        InDwelling = inDwelling,
+
+                        // Chosen in Levels and rooms - written into a new
+                        // workbook or worksheet, never into the imported
+                        // sheet an update fills (VENTOCCUPANCY.Chosen)
+                        Occupancy = How == Way.IntoImported ? null : ChosenFor(roomKey)
                     });
                 }
             }

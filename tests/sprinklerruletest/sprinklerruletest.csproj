@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>sprinklerruletest</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="..\..\ATKINSMEC\Sprinklers\SPRINKLERUNCHECK.cs" />
+    <Compile Include="..\..\ATKINSMEC\Sprinklers\SPRINKLERID.cs" />
+    <Compile Include="..\..\ATKINSMEC\AutoVent\VENTINTERIOR.cs" />
+    <Compile Include="..\..\ATKINSMEC\AutoVent\VENTLEVELMAP.cs" />
+  </ItemGroup>
+
+</Project>

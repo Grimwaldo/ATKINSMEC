@@ -25,6 +25,9 @@ namespace ATKINSMEC
             this.lblLevels = new System.Windows.Forms.Label();
             this.btnLoadRooms = new System.Windows.Forms.Button();
             this.lblSourceInfo = new System.Windows.Forms.Label();
+            this.lblInteriorKeyword = new System.Windows.Forms.Label();
+            this.txtInterior = new System.Windows.Forms.TextBox();
+            this.lblInterior = new System.Windows.Forms.Label();
             this.grpHazard = new System.Windows.Forms.GroupBox();
             this.rdoAuto = new System.Windows.Forms.RadioButton();
             this.rdoManual = new System.Windows.Forms.RadioButton();
@@ -37,11 +40,13 @@ namespace ATKINSMEC
             this.btnNoRooms = new System.Windows.Forms.Button();
             this.btnCheckSel = new System.Windows.Forms.Button();
             this.btnUncheckSel = new System.Windows.Forms.Button();
+            this.btnRules = new System.Windows.Forms.Button();
             this.lblChecked = new System.Windows.Forms.Label();
             this.colUse = new System.Windows.Forms.DataGridViewCheckBoxColumn();
             this.colLevel = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colNumber = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colName = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this.colInside = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colArea = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colFree = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colHazard = new System.Windows.Forms.DataGridViewComboBoxColumn();
@@ -78,6 +83,9 @@ namespace ATKINSMEC
             this.grpSource.Controls.Add(this.clbLevels);
             this.grpSource.Controls.Add(this.btnLoadRooms);
             this.grpSource.Controls.Add(this.lblSourceInfo);
+            this.grpSource.Controls.Add(this.lblInteriorKeyword);
+            this.grpSource.Controls.Add(this.txtInterior);
+            this.grpSource.Controls.Add(this.lblInterior);
             this.grpSource.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) | System.Windows.Forms.AnchorStyles.Right)));
             this.grpSource.Location = new System.Drawing.Point(12, 12);
             this.grpSource.Name = "grpSource";
@@ -141,6 +149,35 @@ namespace ATKINSMEC
             this.lblSourceInfo.Size = new System.Drawing.Size(156, 54);
             this.lblSourceInfo.TabIndex = 5;
             this.lblSourceInfo.Text = "";
+            //
+            // lblInteriorKeyword
+            //
+            this.lblInteriorKeyword.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
+            this.lblInteriorKeyword.Location = new System.Drawing.Point(12, 147);
+            this.lblInteriorKeyword.Name = "lblInteriorKeyword";
+            this.lblInteriorKeyword.Size = new System.Drawing.Size(118, 18);
+            this.lblInteriorKeyword.TabIndex = 6;
+            this.lblInteriorKeyword.Text = "Interior (ID) models:";
+            //
+            // txtInterior
+            //
+            this.txtInterior.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
+            this.txtInterior.Location = new System.Drawing.Point(132, 144);
+            this.txtInterior.Name = "txtInterior";
+            this.txtInterior.Size = new System.Drawing.Size(100, 20);
+            this.txtInterior.TabIndex = 7;
+            this.txtInterior.TextChanged += new System.EventHandler(this.txtInterior_TextChanged);
+            this.txtInterior.Leave += new System.EventHandler(this.txtInterior_Leave);
+            //
+            // lblInterior
+            //
+            this.lblInterior.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) | System.Windows.Forms.AnchorStyles.Right)));
+            this.lblInterior.AutoEllipsis = true;
+            this.lblInterior.Location = new System.Drawing.Point(242, 141);
+            this.lblInterior.Name = "lblInterior";
+            this.lblInterior.Size = new System.Drawing.Size(510, 30);
+            this.lblInterior.TabIndex = 8;
+            this.lblInterior.Text = "";
             //
             // grpHazard
             //
@@ -216,6 +253,7 @@ namespace ATKINSMEC
             this.grpRooms.Controls.Add(this.btnNoRooms);
             this.grpRooms.Controls.Add(this.btnCheckSel);
             this.grpRooms.Controls.Add(this.btnUncheckSel);
+            this.grpRooms.Controls.Add(this.btnRules);
             this.grpRooms.Controls.Add(this.lblChecked);
             this.grpRooms.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) | System.Windows.Forms.AnchorStyles.Left) | System.Windows.Forms.AnchorStyles.Right)));
             this.grpRooms.Location = new System.Drawing.Point(12, 262);
@@ -237,6 +275,7 @@ namespace ATKINSMEC
             this.colLevel,
             this.colNumber,
             this.colName,
+            this.colInside,
             this.colArea,
             this.colFree,
             this.colHazard,
@@ -278,6 +317,11 @@ namespace ATKINSMEC
             this.colName.Name = "colName";
             this.colName.ReadOnly = true;
             this.colName.Width = 150;
+            this.colInside.HeaderText = "In ARCH room";
+            this.colInside.Name = "colInside";
+            this.colInside.ReadOnly = true;
+            this.colInside.Width = 120;
+            this.colInside.ToolTipText = "The ARCH room this interior (ID) room stands in";
             this.colArea.HeaderText = "Area m2";
             this.colArea.Name = "colArea";
             this.colArea.ReadOnly = true;
@@ -306,7 +350,8 @@ namespace ATKINSMEC
             this.colCoverage.Name = "colCoverage";
             this.colCoverage.ReadOnly = true;
             this.colCoverage.Width = 60;
-            this.colCeiling.HeaderText = "Ceiling m";
+            this.colCeiling.HeaderText = "Clear m";
+            this.colCeiling.ToolTipText = "Clear height: the finished floor to the ceiling's underside";
             this.colCeiling.Name = "colCeiling";
             this.colCeiling.ReadOnly = true;
             this.colCeiling.Width = 65;
@@ -358,10 +403,21 @@ namespace ATKINSMEC
             this.btnUncheckSel.Text = "Uncheck selected";
             this.btnUncheckSel.UseVisualStyleBackColor = true;
             this.btnUncheckSel.Click += new System.EventHandler(this.btnUncheckSel_Click);
+            //
+            // btnRules
+            //
+            this.btnRules.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+            this.btnRules.Location = new System.Drawing.Point(504, 302);
+            this.btnRules.Name = "btnRules";
+            this.btnRules.Size = new System.Drawing.Size(116, 25);
+            this.btnRules.TabIndex = 6;
+            this.btnRules.Text = "Uncheck rules...";
+            this.btnRules.UseVisualStyleBackColor = true;
+            this.btnRules.Click += new System.EventHandler(this.btnRules_Click);
             this.lblChecked.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left) | System.Windows.Forms.AnchorStyles.Right)));
-            this.lblChecked.Location = new System.Drawing.Point(508, 307);
+            this.lblChecked.Location = new System.Drawing.Point(630, 307);
             this.lblChecked.Name = "lblChecked";
-            this.lblChecked.Size = new System.Drawing.Size(420, 18);
+            this.lblChecked.Size = new System.Drawing.Size(298, 18);
             this.lblChecked.TabIndex = 3;
             this.lblChecked.Text = "";
             this.lblFamily.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
@@ -519,6 +575,9 @@ namespace ATKINSMEC
         private System.Windows.Forms.CheckedListBox clbLevels;
         private System.Windows.Forms.Button btnLoadRooms;
         private System.Windows.Forms.Label lblSourceInfo;
+        private System.Windows.Forms.Label lblInteriorKeyword;
+        private System.Windows.Forms.TextBox txtInterior;
+        private System.Windows.Forms.Label lblInterior;
         private System.Windows.Forms.GroupBox grpHazard;
         private System.Windows.Forms.RadioButton rdoAuto;
         private System.Windows.Forms.RadioButton rdoManual;
@@ -531,11 +590,13 @@ namespace ATKINSMEC
         private System.Windows.Forms.Button btnNoRooms;
         private System.Windows.Forms.Button btnCheckSel;
         private System.Windows.Forms.Button btnUncheckSel;
+        private System.Windows.Forms.Button btnRules;
         private System.Windows.Forms.Label lblChecked;
         private System.Windows.Forms.DataGridViewCheckBoxColumn colUse;
         private System.Windows.Forms.DataGridViewTextBoxColumn colLevel;
         private System.Windows.Forms.DataGridViewTextBoxColumn colNumber;
         private System.Windows.Forms.DataGridViewTextBoxColumn colName;
+        private System.Windows.Forms.DataGridViewTextBoxColumn colInside;
         private System.Windows.Forms.DataGridViewTextBoxColumn colArea;
         private System.Windows.Forms.DataGridViewTextBoxColumn colFree;
         private System.Windows.Forms.DataGridViewComboBoxColumn colHazard;

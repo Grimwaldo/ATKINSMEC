@@ -44,6 +44,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build-all.ps1          # all
 powershell -NoProfile -ExecutionPolicy Bypass -File build-installer.ps1    # installer/output/
 ```
 
+- **`Rebuild.cmd`** (repo root; user, 2026-12-14: "a file that i can use
+  to rebuild the addin every time there is a modification") - the one to
+  double-click. Runs `tools\rebuild.ps1`: waits for Revit to close (C
+  carries on, Q stops), `tools\sync.ps1` (else builds what is here and
+  says so), builds the six versions (= deploys), hash-checks each
+  installed Revit, then `build-installer.ps1 -SkipBuild` and a dated
+  copy `AtkinsMEPToolkit-Setup-<yyyy-MM-dd>.exe`. Stops at the first
+  failure, showing only the `error XX123` lines; everything in
+  `%AppData%\ATKINSMEC\ATKINSMEC_rebuild_log.txt`. `-NoSync`,
+  `-NoInstaller`. Windows PowerShell 5.1: keep it ASCII.
+
 - **Close Revit before building.** The deploy (`DeployToRevit`, to
   `%AppData%\Autodesk\Revit\Addins\<ver>\`) skips a locked DLL with only a
   warning. **Verify with a hash, never the build result:**
@@ -199,6 +210,15 @@ plain status lines.
   export way / sheet / new name, the merges. Room ticks save through
   `SaveSoon` (one write per level tick, not per room); the text boxes on
   `LostFocus`; `OnClosed` saves the rest.
+- **Remove** (user, 2026-12-14: "an option to remove attached excel
+  sheet"), beside Open workbook..., shown while a workbook is open or
+  remembered (a missing one reads "<name> (not opened)"): asks, then
+  back to NO SHEET as a model never given one, the file untouched. It
+  clears `_saved.Workbook` / `Worksheet` / `ExportSheet` first - `Capture`
+  keeps the remembered workbook while none is open. **No sheet =
+  `SheetRowsOf` null**: `LoadedData`, `LoadedRows` AND `sheetpath` - the
+  terminals' read leaves an EMPTY `LoadedRows` with no workbook, which
+  read as a sheet of no rooms and lost the no-sheet occupancy.
 
 ### Airflow write
 - Fresh/extract system types: ticked in `VENTSYSTEMDIALOG`, one per
@@ -373,7 +393,18 @@ plain status lines.
   then the rule's Use / Units into blank ones where the exhaust category
   is the rule's (`FromRules`, as `VENTOCCUPANCY.Fill`). **Occupancy as
   the sheet** clears the picked rooms'. NOTHING is written to the
-  workbook; the export does not use these choices.
+  imported workbook; an update does not use these choices. **With NO
+  SHEET imported the occupancy is still chosen** (user, 2026-12-08:
+  "should be editable when using the addin without importing the excel
+  sheet"): `FormulasFor` → `TemplateFormulas` (the office template's
+  lists, `Formulas.Blank` = a `NoSheet` row per room with the rules'
+  suggestions, no calculation); the window's `NoSheet` / `OccupancyRow`;
+  "(not set)" in the list, "Clear occupancy" for the side button; a
+  per-unit category does not force 1 unit. **A new workbook or added
+  worksheet writes every choice** (`VENTTEMPLATE.Room.Occupancy`, null on
+  an update; `VENTOCCUPANCY.Chosen` before `Fill`; a field chosen - blank
+  too - is never the rules' or `Dwellings`'; officetest
+  `OccupancyChosenTest`).
 - **New values** (`VENTWHATIF`, EPPlus, test officetest `WhatIfTests`):
   the main window opens a COPY of the imported workbook in memory (the
   file's bytes, `FileShare.ReadWrite`, never saved) with Levels and rooms
@@ -481,6 +512,28 @@ plain status lines.
   sheet is the office's own.
 - Round trip is the test: every output is read back through
   `VENTSHEET.excelsheet()` and calculated by EPPlus.
+- **"Airflow for Balancing" (AL) is a % OF THE ROOM'S EXHAUST** (user,
+  2026-12-08; `VENTBALANCE`, officetest `BalancingTests`): every export
+  and update rewrites the room template - fresh air used (AA) =
+  `IF(SUM(AL)>0,CEILING(SUM(AL)*SUM(AM),5),<the office's>)` (SUM, not N:
+  EPPlus makes N() of an empty cell #VALUE!), the total exhaust (AM) no
+  longer reads AL (its references made `""` and `Simplify`d; Over-ride Yes
+  = the air changes alone), no AL formula in the template, AL cells `0%`,
+  the unit under the heading `%`. Made once (`Reads`). A merged EXTRACT
+  group: each room's AA reads its own AM formula inline
+  (`OwnExhaust`, from `MergeAir`, before any sum). **An update does not
+  carry an AIRFLOW from before** (a row whose AA does not read AL yet; no
+  AA formula = the sheet's answer): emptied, a note on the cell (author
+  "AUTOVENT balancing", so the next update keeps it), a line in the log -
+  45 l/s would read 4500 %, the office's `=AA33*0.9` a circle. Levels
+  not ticked keep their old formulas. **The balancing air is the
+  SHEET'S ONLY** (asked; chose "sheet only"): `VENTSHEET` and
+  `VENTWHATIF.Read` take it off the fresh air read for a room
+  (`ForTerminals`: all of a room's own cell; a merged group's total less
+  each room's `CEILING(% x own exhaust, 5)`, a down-merged own exhaust
+  worked out with `ws.Calculate`), kept as `AirData.BalancingAir`; so no
+  terminal, endcap, Write or Sheet column gets it; the debug log says
+  `BALANCING ONLY`.
 
 ### Occupancy categories (`VENTOCCUPANCY`, `VENTOCCUPANCYDIALOG`)
 - User, 2026-10-14: fill the sheet's two "Occupancy Category" columns —
@@ -530,10 +583,10 @@ plain status lines.
   an imported workbook fills ITS empty row too (said in the log). It
   replaced an override (AK = Yes + AL 50, 10-15 to 10-19) the user had
   undone: no rule writes AK/AL any more; an old file's eighth field is
-  not read. `OverrideCol`/`BalancingCol` are still detected (a typed
-  balancing airflow keeps a row off the NoUnits list). **Two "balancing"
-  headings**: Y (outside air's alternate approach) and AL —
-  `BalancingCol` is the one AFTER the override column.
+  not read. `OverrideCol`/`BalancingCol` are still detected (AL is a %
+  of the exhaust since 2026-12-08 and keeps no row off the NoUnits list
+  - see Export). **Two "balancing" headings**: Y (outside air's alternate
+  approach) and AL — `BalancingCol` is the one AFTER the override column.
 - **Apartments' bedrooms and occupants** (`Dwellings`): "No of Bedrooms"
   (M, apartment's first row) = rooms named bedroom (`IsBedroom`);
   occupants N1 = bedrooms + 1, **2 in the master (else first) bedroom, 1
@@ -631,6 +684,11 @@ Revit's US families). Room found by `GetRoomAtPoint` at the box middle,
 - Search: `Words` (incl. model names), headings kept with their rooms,
   moves step past rows showing (`Stepped`). Moves and drags stay in the
   row's level and container.
+- **Move up / Move down move EVERY row picked** (user, 2026-12-08: "when
+  selecting multiple rooms ... move them up together"): one step each,
+  in their order, each in its own level and container; one at the end
+  stays and the picks behind it close up; a picked container takes its
+  units as they stand. Dragging still moves one row.
 - Saved per model (`ungrouped`, `order`, `rename`, `merge`,
   `arrangelink`); link ids re-pointed by label (`Remap`, `Repointed`).
 - **Merge / Unmerge** (user, 2026-10-12: spaces on one FCU fed by one
@@ -815,7 +873,8 @@ pipe". Folder `DuctInsulation\`, classes `INSULATION*` - code names kept.
   (+ `insulatortest preview <folder> [1.5]`).
 
 ## SPRINKLERS
-`SPRINKLERPLAN` (rooms, ceilings, placement), `SPRINKLERLAYOUT`
+`SPRINKLERPLAN` (plans, placement), `SPRINKLERROOMS` (which rooms, their
+floor and ceiling), `SPRINKLERLAYOUT`
 (geometry, test: `geomtest` with `RevitStub.cs`), `SPRINKLERRULES`.
 - Capture room outlines once in an API context; then it is arithmetic.
 - Unhosted head's level = highest level at/below the point
@@ -833,6 +892,46 @@ pipe". Folder `DuctInsulation\`, classes `INSULATION*` - code names kept.
   filling (the nook case: 2 heads where there was 1 - the user took that).
 - Window reads only in an API context (constructor / `SPRINKLEREVENT`),
   per-link floors cached, reads have their own slot.
+- **Links listed by MODEL, not placement** (user, 2026-12-15: "list the
+  links models itself not the link instances"; `SPRINKLERUNCHECK.Models`,
+  the title before " : " as `VENTFIXTUREDIALOG.ModelOf`): a ticked model
+  hands in every placement; floors read on its first placement only.
+- **Rooms listed UNCHECKED by rules** (user, 2026-12-15: "a rule window
+  like the autovent to uncheck the elec. rooms and IDF rooms"):
+  `SPRINKLERUNCHECK` (Revit-free, test `sprinklerruletest`) - name or
+  number, contains / equals, AUTOVENT's occupancy matching word for word
+  (ELEC finds ELECTRICAL, never ELEVATOR). Built in: ELEC, IDF. **Uncheck
+  rules...** (beside the tick buttons) opens `SPRINKLERUNCHECKDIALOG`, a
+  WPF window built in code like `VENTOCCUPANCYDIALOG`, owner = the
+  WinForms window (`WindowInteropHelper`). Per PC,
+  `%AppData%\ATKINSMEC\sprinkler_uncheck.txt` (all removed = none; Reset
+  deletes it). OK with rooms listed: a rule newly fitting unchecks, one
+  no longer fitting checks again, the rest stand (`After`). A refill (the
+  hazard mode, Apply) keeps the ticks - it re-ticked every room, and Apply
+  on selected rows unchecked every other room.
+- **ID ROOMS INSIDE ARCH ROOMS; CLEAR HEIGHT = FLOOR FINISH TO CEILING**
+  (user, 2026-12-15: "use the redundant room method that was used in the
+  autovent to link the ID rooms that are found inside the ARCH rooms ...
+  determine the clear height from the finishing floor to the ceiling";
+  four points agreed first). `SPRINKLERROOMS.Gather` (Revit) +
+  `SPRINKLERID` (Revit-free, `sprinklerruletest`). Interior models by
+  keyword (box "Interior (ID) models:", default `IND, ID`,
+  `VENTINTERIOR.Named`; per PC `sprinkler_settings.txt`; blank = off),
+  searched ticked or not while an ARCH model is ticked. Each ID room asked
+  of every ARCH placement at `VENTAPARTMENTS.PointsOf`, same storey only
+  (AUTOVENT's rule). An ARCH room with ID rooms drops out - unless they
+  cover < 95 % of it: listed UNCHECKED, "ID rooms cover N% of it". ID
+  rooms listed under the ARCH room's floor name; one in no ARCH room only
+  when its model is ticked. **Finished floor** = highest floor TOP (faces,
+  ID model then ARCH) within 300 mm of the room floor (an ID room: the
+  higher of its and the ARCH room's floor), else that floor. **Ceiling**
+  = the lowest ceiling UNDERSIDE at the room's point (planar faces' real
+  outline, holes and slopes; a ceiling with no planar face keeps its box),
+  ID first, then ARCH, above floor + 150 mm and not over the room's top
+  + 150 mm. Faces read once per link TYPE. The head hosting looks at the
+  chosen ceiling's link too (`CeilingLinkId`). Grid: "In ARCH room",
+  "Clear m" (tooltip says where floor and ceiling came from).
+  `ATKINSMEC_sprinklers_log.txt` on every listing. **Never run in Revit.**
 
 ## ALIGN TERMINALS
 Plan distance only (elevation is what is being fixed); each target
@@ -1083,9 +1182,10 @@ touching a layout.
 - **Report from the model, not from what was attempted** (commit-time
   failures).
 - Logs exist because harnesses passed while real models failed. Read
-  them first. **All nine are in `%AppData%\ATKINSMEC\`** (the eighth,
+  them first. **All ten are in `%AppData%\ATKINSMEC\`** (the eighth,
   `ATKINSMEC_survey_log.txt`, is Levels and rooms' terminals read; the
-  ninth `ATKINSMEC_roomtags_log.txt`) beside the
+  ninth `ATKINSMEC_roomtags_log.txt`; the tenth
+  `ATKINSMEC_sprinklers_log.txt`, SPRINKLERS' List rooms) beside the
   settings, through `LOGS.PathOf` (user, 2026-10-16; on the Desktop
   before). A new log goes through it too.
 - **Tests live in `tests\`, never the scratchpad** (Windows cleans

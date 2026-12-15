@@ -441,6 +441,7 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
 
                         <Button x:Name="BtnImport"
@@ -456,6 +457,19 @@
                                    Foreground="{StaticResource Muted}"
                                    TextTrimming="CharacterEllipsis"
                                    Text="No file chosen"/>
+
+                        <!-- The workbook taken off this model (user,
+                             2026-12-14: "an option to remove attached excel
+                             sheet") - shown only while there is one -->
+                        <Button x:Name="BtnRemoveSheet"
+                                Grid.Column="2"
+                                Margin="8,0,0,0"
+                                Style="{StaticResource FlatButton}"
+                                Padding="10,7"
+                                Content="Remove"
+                                ToolTip="Detach this workbook - the file is kept"
+                                Visibility="Collapsed"
+                                Click="BtnRemoveSheet_Click"/>
                     </Grid>
 
                     <Grid DockPanel.Dock="Top" Margin="0,10,0,0">

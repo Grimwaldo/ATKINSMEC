@@ -499,7 +499,8 @@ namespace ATKINSMEC
 
             string error;
 
-            calc.Air.Fresh = Number(row, Layout.FreshAirCol, out error);
+            // Less any balancing air - the sheet's only (VENTBALANCE)
+            calc.Air.Fresh = VENTBALANCE.ForTerminals(_ws, Layout, row, Number(row, Layout.FreshAirCol, out error));
             calc.FreshError = error;
 
             calc.Air.Extract = Number(row, Layout.ExhaustAirCol, out error);

@@ -33,6 +33,9 @@ namespace ATKINSMEC
         public HashSet<string> Levels { get; set; }
         public double FallbackCeilingM { get; set; }
 
+        // The interior (ID) models' keyword - SPRINKLERID / SPRINKLERROOMS
+        public string InteriorKeyword { get; set; }
+
         // Zoom
         public XYZ BoxMin { get; set; }
         public XYZ BoxMax { get; set; }
@@ -147,14 +150,18 @@ namespace ATKINSMEC
         {
             Document doc = app.ActiveUIDocument.Document;
 
+            SPRINKLERROOMS.Result found;
+
             List<SPRINKLERPLAN.RoomPlan> plans = SPRINKLERPLAN.BuildPlans(
                 doc,
                 LinkIds,
                 Levels,
-                FallbackCeilingM);
+                FallbackCeilingM,
+                InteriorKeyword,
+                out found);
 
             if (Form != null)
-                Form.ReportRooms(plans);
+                Form.ReportRooms(plans, found);
         }
 
         // Brings the room into view. When the active view is a plan of a
