@@ -7,12 +7,14 @@ using System.Windows.Media;
 
 namespace ATKINSMEC
 {
-    // UNCHECK RULES... - the rules that list a room unchecked by its name or
+    // ROOM RULES... - the rules that list a room unchecked by its name or
     // number (SPRINKLERUNCHECK): electrical and IDF rooms, at the user's
     // request (2026-12-15: "a rule window like the autovent"). The same
     // window as AUTOVENT's occupancy rules (VENTOCCUPANCYDIALOG): a row per
     // rule, Add rule, Reset to defaults, Try a room, OK / Cancel.
-    // Office-wide: saved on this PC, not per model.
+    // Office-wide: saved on this PC, not per model. Each rule's ACTION:
+    // Uncheck, or Sidewall - the room listed with sidewall heads (the
+    // sidewall proposal, agreed 2026-12-15).
     //
     // Built in code and REVIT-FREE; opened from SPRINKLERForm (WinForms)
     // with the form as its owner. Cancel changes nothing.
@@ -30,6 +32,7 @@ namespace ATKINSMEC
             public ComboBox Field;
             public ComboBox Match;
             public TextBox Words;
+            public ComboBox Action;
             public Grid Panel;
         }
 
@@ -47,16 +50,18 @@ namespace ATKINSMEC
 
         private static readonly string[] Fields = { "Name", "Number" };
         private static readonly string[] Matches = { "contains", "equals" };
+        private static readonly string[] Actions = { "Uncheck", "Sidewall" };
 
         private const double FieldWidth = 100;
         private const double MatchWidth = 96;
+        private const double ActionWidth = 96;
 
         public SPRINKLERUNCHECKDIALOG(IEnumerable<SPRINKLERUNCHECK.Rule> rules)
         {
-            Title = "SPRINKLERS - rooms to uncheck";
-            Width = 640;
+            Title = "SPRINKLERS - room rules";
+            Width = 720;
             Height = 520;
-            MinWidth = 560;
+            MinWidth = 640;
             MinHeight = 380;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ResizeMode = ResizeMode.CanResizeWithGrip;
@@ -79,7 +84,7 @@ namespace ATKINSMEC
 
             Add(grid, 0, new TextBlock
             {
-                Text = "Rooms to uncheck",
+                Text = "Room rules",
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Ink,
                 Margin = new Thickness(0, 0, 0, 6)
@@ -87,7 +92,7 @@ namespace ATKINSMEC
 
             Add(grid, 1, new TextBlock
             {
-                Text = "A room a rule fits is listed unchecked. Tick it to put it back.",
+                Text = "Uncheck: the room is listed unchecked. Sidewall: it is listed with sidewall heads. Either can be changed in the list.",
                 Foreground = Muted,
                 FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
@@ -97,7 +102,7 @@ namespace ATKINSMEC
             Add(grid, 2, Columns(new UIElement[]
                                  {
                                      Heading("Room"), Heading("Match"),
-                                     Heading("Words", "\"ELEC\" finds ELEC., ELECTRICAL ROOM, ELEC RM"), null
+                                     Heading("Words", "\"ELEC\" finds ELEC., ELECTRICAL ROOM, ELEC RM"), Heading("Action"), null
                                  }, new Thickness(7, 0, 24, 4)));
 
             foreach (SPRINKLERUNCHECK.Rule rule in rules ?? Enumerable.Empty<SPRINKLERUNCHECK.Rule>())
@@ -212,7 +217,8 @@ namespace ATKINSMEC
                 {
                     Number = r.Field.SelectedIndex == 1,
                     Exact = r.Match.SelectedIndex == 1,
-                    Words = r.Words.Text.Trim()
+                    Words = r.Words.Text.Trim(),
+                    Sidewall = r.Action.SelectedIndex == 1
                 })
                 .ToList();
         }
@@ -223,6 +229,7 @@ namespace ATKINSMEC
             {
                 Field = new ComboBox { ItemsSource = Fields, VerticalAlignment = VerticalAlignment.Center },
                 Match = new ComboBox { ItemsSource = Matches, VerticalAlignment = VerticalAlignment.Center },
+                Action = new ComboBox { ItemsSource = Actions, VerticalAlignment = VerticalAlignment.Center },
                 Words = new TextBox
                 {
                     Text = rule.Words ?? string.Empty,
@@ -233,6 +240,7 @@ namespace ATKINSMEC
 
             row.Field.SelectedIndex = rule.Number ? 1 : 0;
             row.Match.SelectedIndex = rule.Exact ? 1 : 0;
+            row.Action.SelectedIndex = rule.Sidewall ? 1 : 0;
 
             var remove = new Button
             {
@@ -243,7 +251,7 @@ namespace ATKINSMEC
                 VerticalAlignment = VerticalAlignment.Center
             };
 
-            row.Panel = Columns(new UIElement[] { row.Field, row.Match, row.Words, remove }, new Thickness(0, 2, 0, 2));
+            row.Panel = Columns(new UIElement[] { row.Field, row.Match, row.Words, row.Action, remove }, new Thickness(0, 2, 0, 2));
 
             remove.Click += (s, e) =>
             {
@@ -254,6 +262,7 @@ namespace ATKINSMEC
 
             row.Field.SelectionChanged += (s, e) => Changed();
             row.Match.SelectionChanged += (s, e) => Changed();
+            row.Action.SelectionChanged += (s, e) => Changed();
             row.Words.TextChanged += (s, e) => Changed();
 
             _rows.Add(row);
@@ -267,8 +276,8 @@ namespace ATKINSMEC
             return new TextBlock { Text = text, Foreground = Muted, FontSize = 12, ToolTip = tip, TextTrimming = TextTrimming.CharacterEllipsis };
         }
 
-        // One line's cells - room field, match, words, remove - the same
-        // widths as the headings over them
+        // One line's cells - room field, match, words, action, remove - the
+        // same widths as the headings over them
         private static Grid Columns(UIElement[] cells, Thickness margin)
         {
             var line = new Grid { Margin = margin };
@@ -276,7 +285,7 @@ namespace ATKINSMEC
             foreach (GridLength width in new[]
                      {
                          new GridLength(FieldWidth), new GridLength(MatchWidth), new GridLength(1, GridUnitType.Star),
-                         new GridLength(30)
+                         new GridLength(ActionWidth), new GridLength(30)
                      })
             {
                 line.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
@@ -315,11 +324,22 @@ namespace ATKINSMEC
                 return;
             }
 
-            SPRINKLERUNCHECK.Rule rule = SPRINKLERUNCHECK.RuleFor(name, number, Rules());
+            List<SPRINKLERUNCHECK.Rule> rules = Rules();
 
-            _tryResult.Text = rule == null
-                ? "stays checked"
-                : "→  unchecked   (" + SPRINKLERUNCHECK.Say(rule) + ")";
+            SPRINKLERUNCHECK.Rule rule = SPRINKLERUNCHECK.RuleFor(name, number, rules);
+            SPRINKLERUNCHECK.Rule side = SPRINKLERUNCHECK.RuleFor(name, number, rules, true);
+
+            var says = new List<string>();
+
+            if (rule != null)
+                says.Add("unchecked   (" + SPRINKLERUNCHECK.Say(rule) + ")");
+
+            if (side != null)
+                says.Add("sidewall   (" + SPRINKLERUNCHECK.Say(side) + ")");
+
+            _tryResult.Text = says.Count == 0
+                ? "stays checked, pendent"
+                : "→  " + string.Join(";  ", says);
         }
 
         private static UIElement Docked(UIElement element)

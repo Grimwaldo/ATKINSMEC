@@ -24,9 +24,13 @@ namespace ATKINSMEC
     //     checked as before. Nothing else changes: the room is listed, its
     //     layout worked out, and a tick puts it back.
     //   - the rules are the office's: built in (Defaults - ELEC and IDF),
-    //     edited in the Uncheck rules... window (SPRINKLERUNCHECKDIALOG)
+    //     edited in the Room rules... window (SPRINKLERUNCHECKDIALOG)
     //     and kept on this PC, %AppData%\ATKINSMEC\sprinkler_uncheck.txt.
     //     A file with no rules in it means none (all removed on purpose).
+    //   - A RULE'S ACTION (user, 2026-12-15, the sidewall proposal agreed):
+    //     Uncheck, as above, or SIDEWALL - the room is listed with sidewall
+    //     heads (SPRINKLERSIDEWALL). Each kind is decided on its own
+    //     (RuleFor's sidewall); the file's fifth field says "sidewall".
     //
     // Revit-free; tested in tests\sprinklerruletest.
     public static class SPRINKLERUNCHECK
@@ -41,9 +45,12 @@ namespace ATKINSMEC
 
             public string Words = string.Empty;
 
+            // Lists the room with sidewall heads rather than unchecked
+            public bool Sidewall;
+
             public Rule Clone()
             {
-                return new Rule { Number = Number, Exact = Exact, Words = Words };
+                return new Rule { Number = Number, Exact = Exact, Words = Words, Sidewall = Sidewall };
             }
         }
 
@@ -83,11 +90,12 @@ namespace ATKINSMEC
         // An "equals" rule before every "contains" rule
         private const int ExactFirst = 1000000;
 
-        // The rule that unchecks a room, or null: an "equals" rule first;
-        // else the one saying the most about it (its words' length); then
-        // the first in the list. Any rule that fits unchecks it - the order
-        // only decides which one the window names.
-        public static Rule RuleFor(string name, string number, IEnumerable<Rule> rules)
+        // The rule that unchecks a room (sidewall: that makes it sidewall),
+        // or null: an "equals" rule first; else the one saying the most
+        // about it (its words' length); then the first in the list. Any rule
+        // of the kind that fits decides - the order only decides which one
+        // the window names.
+        public static Rule RuleFor(string name, string number, IEnumerable<Rule> rules, bool sidewall = false)
         {
             string[] nameWords = Tokens(name);
             string[] numberWords = Tokens(number);
@@ -97,7 +105,7 @@ namespace ATKINSMEC
 
             foreach (Rule rule in rules ?? Enumerable.Empty<Rule>())
             {
-                if (rule == null || !Fits(rule, rule.Number ? numberWords : nameWords))
+                if (rule == null || rule.Sidewall != sidewall || !Fits(rule, rule.Number ? numberWords : nameWords))
                     continue;
 
                 int score = rule.Exact ? ExactFirst : Tokens(rule.Words).Sum(w => w.Length);
@@ -140,7 +148,8 @@ namespace ATKINSMEC
                 return string.Empty;
 
             return (rule.Number ? "number " : "name ") + (rule.Exact ? "equals" : "contains") +
-                   " \"" + (rule.Words ?? string.Empty).Trim() + "\"";
+                   " \"" + (rule.Words ?? string.Empty).Trim() + "\"" +
+                   (rule.Sidewall ? " - sidewall" : string.Empty);
         }
 
         // ==================================================
@@ -229,8 +238,8 @@ namespace ATKINSMEC
         {
             var text = new StringBuilder();
 
-            text.Append("# ATKINSMEC SPRINKLERS - rooms listed unchecked, by name or number.\n");
-            text.Append("# rule <tab> name|number <tab> words <tab> equals (blank: contains)\n");
+            text.Append("# ATKINSMEC SPRINKLERS - rooms listed unchecked, or with sidewall heads, by name or number.\n");
+            text.Append("# rule <tab> name|number <tab> words <tab> equals (blank: contains) <tab> sidewall (blank: uncheck)\n");
 
             foreach (Rule rule in rules ?? Enumerable.Empty<Rule>())
             {
@@ -241,6 +250,7 @@ namespace ATKINSMEC
                     .Append(rule.Number ? "number" : "name")
                     .Append('\t').Append(Clean(rule.Words))
                     .Append('\t').Append(rule.Exact ? "equals" : string.Empty)
+                    .Append('\t').Append(rule.Sidewall ? "sidewall" : string.Empty)
                     .Append('\n');
             }
 
@@ -262,7 +272,8 @@ namespace ATKINSMEC
                 {
                     Number = string.Equals(f[1].Trim(), "number", StringComparison.OrdinalIgnoreCase),
                     Words = f[2].Trim(),
-                    Exact = f.Length > 3 && string.Equals(f[3].Trim(), "equals", StringComparison.OrdinalIgnoreCase)
+                    Exact = f.Length > 3 && string.Equals(f[3].Trim(), "equals", StringComparison.OrdinalIgnoreCase),
+                    Sidewall = f.Length > 4 && string.Equals(f[4].Trim(), "sidewall", StringComparison.OrdinalIgnoreCase)
                 });
             }
 

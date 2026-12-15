@@ -1,5 +1,52 @@
 # Work plan — state and next steps
 
+## SPRINKLERS: sidewall heads - 2026-12-15
+
+User: "how can we manage sidewall sprinklers"; a proposal was sent and
+the user said "lets do the sidewall sprinklers proposal". What was agreed
+and built:
+
+- **Which rooms**: a **Head** column per room (Pendent / Sidewall /
+  "Sidewall, other wall") and "Head of selected: [..] Apply" in the
+  hazard group. Room rules (the button is now **Room rules...**) have an
+  **Action**: Uncheck or Sidewall. Never decided from room width alone.
+- **Limits** (NFPA 13 standard sidewall, exact feet, so 4.27 m not 4.3):
+  light 14 ft along the wall / 14 ft throw / 196 ft2 a head (12 ft /
+  120 ft2 under a combustible ceiling); ordinary only if the type is
+  listed for it (10 / 10 / 100 ft2, 80 combustible); extra refused.
+  Heads at least 1.8 m apart, at least 100 mm and at most half a spacing
+  from the end wall. **Sidewall settings...** per family TYPE: typed
+  along / throw / area for extended coverage (blank = NFPA), listed for
+  ordinary, turn, below the ceiling (100 mm), off the wall (100 mm);
+  "combustible ceiling" for every sidewall room. Saved on this PC in
+  `sprinkler_settings.txt` (`sidewall=`, `sidecombustible=`,
+  `sidefamily=` lines; the ID keyword line kept).
+- **Layout** (`SPRINKLERSIDEWALL.Lay`, Revit-free): the room's smallest
+  rectangle; a room under 90 % of it is "not a rectangle" (no heads).
+  Each side's usable wall = wall edges along it, less glass (curtain
+  walls), separation lines and doors / windows within 600 mm of it
+  (+150 mm each end). The fewest heads with every point within the throw:
+  one wall, else both opposite walls with the second row staggered.
+  Heads slide off doors along the wall. "Sidewall, other wall" takes the
+  opposite wall. Too deep for two throws: no heads, "needs pendents too".
+- **Placing**: a second list, **Sidewall family:** (pre-picked: a type
+  named SIDEWALL / SIDE WALL / SW / HSW / VSW). Face-based types are
+  hosted on the wall's room-side face (the link's); others are placed
+  free and turned so the pipe connector's opposite (or the facing) points
+  into the room, plus the settings' turn. Pendent and sidewall heads in
+  one transaction, one undo.
+- Not in v1 (a note instead): L-shaped rooms, a room mixing pendents and
+  sidewalls, sloped ceilings, beams in the throw. A wall from a nested
+  link counts as a wall but cannot host a face-based head (fails, counted).
+- `sprinklerruletest`: 35 new checks (28 sidewall layout, 7 rule action); 10 of 11
+  mutations caught (the 11th, the 1.8 m early stop, is also enforced by
+  the row check). Built 2022 / 2025 / 2027 + AutoVent edition; anchorsim
+  unchanged (9). **Never run in Revit, windows never opened**: the
+  boundary reading (`EdgesOf`), door / window boxes, wall-face hosting
+  and the turning (`TurnToThrow`) are untried. To try: SPRINKLERS → List
+  rooms → set a corridor's Head to Sidewall → read Count / Note → pick a
+  sidewall family → Place; check the heads face into the room.
+
 ## SPRINKLERS: ID rooms inside ARCH rooms; clear height floor finish to ceiling - 2026-12-15
 
 User: "use the redundant room method that was used in the autovent to
@@ -42,7 +89,8 @@ User: "for the sprinklers addin, make a rule window like the autovent to
 uncheck the elec. rooms and IDF rooms automatically from the list", then
 "also make it list the links models itself no the link instances".
 
-- **Uncheck rules...** (bottom of the rooms list, beside Uncheck
+- **Uncheck rules...** (renamed **Room rules...** with the sidewall
+  action, same day; bottom of the rooms list, beside Uncheck
   selected) opens the rules window - AUTOVENT's occupancy rules window,
   same look: a row per rule (Room: Name / Number, Match: contains /
   equals, Words, ✕), Add rule, Reset to defaults, Try a room, OK /

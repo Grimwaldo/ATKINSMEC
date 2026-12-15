@@ -56,6 +56,11 @@ namespace ATKINSMEC
             // "IND, ID" by default; a file on this PC
             _interiorKeyword = SPRINKLERID.LoadKeyword();
 
+            // Sidewall heads: the chosen family type's settings come with
+            // its choice (cmbSideFamily); the ceilings' on this PC
+            SPRINKLERSIDEWALL.Current = new SPRINKLERSIDEWALL.Settings();
+            SPRINKLERSIDEWALL.CombustibleCeiling = SPRINKLERSIDEWALL.LoadCombustible();
+
             // What the window says about each family, read now - the
             // family list and the Place confirmation used to ask the
             // FamilySymbol from their own handlers
@@ -89,11 +94,18 @@ namespace ATKINSMEC
         // The linked models, each with every placement of it
         private readonly List<SPRINKLERUNCHECK.LinkModel> _models;
 
-        // The rules that list a room unchecked (Uncheck rules...)
+        // The room rules: listed unchecked, or with sidewall heads (Room rules...)
         private List<SPRINKLERUNCHECK.Rule> _rules;
 
         // The interior (ID) models' keyword (txtInterior); blank = none
         private string _interiorKeyword;
+
+        // THE HEAD COLUMN'S CHOICES (SPRINKLERSIDEWALL; the sidewall
+        // proposal, agreed 2026-12-15), in this order
+        private static readonly string[] HeadNames = { "Pendent", "Sidewall", "Sidewall, other wall" };
+
+        // The sidewall family being put back as last chosen, not chosen
+        private bool _choosingSide;
 
         // EACH LINK'S ROOM LEVELS, read once through the external event
         // (SPRINKLEREVENT.ReadLevels) - never from the window's own
@@ -135,6 +147,16 @@ namespace ATKINSMEC
             _plans = plans ?? new List<SPRINKLERPLAN.RoomPlan>();
 
             ShowFound(found);
+
+            // The rooms a room rule makes sidewall
+            foreach (SPRINKLERPLAN.RoomPlan plan in _plans)
+            {
+                if (SideRuleOf(plan) == null)
+                    continue;
+
+                plan.Sidewall = true;
+                Recalculate(plan);
+            }
 
             FillGrid();
 
@@ -202,7 +224,33 @@ namespace ATKINSMEC
             cmbSetAll.SelectedIndex = 0;
 
             foreach (SymbolFacts facts in _facts)
+            {
                 cmbFamily.Items.Add(facts.Label);
+                cmbSideFamily.Items.Add(facts.Label);
+            }
+
+            foreach (string head in HeadNames)
+            {
+                colHead.Items.Add(head);
+                cmbHeadSel.Items.Add(head);
+            }
+
+            cmbHeadSel.SelectedIndex = 1;
+
+            // The sidewall family last chosen, else the first one named so,
+            // else none until one is picked
+            string sideFamily = SPRINKLERSIDEWALL.LoadFamily();
+
+            int side = _facts.FindIndex(f => string.Equals(f.Label, sideFamily, StringComparison.OrdinalIgnoreCase));
+
+            if (side < 0)
+                side = _facts.FindIndex(f => LooksSidewall(f.Label));
+
+            _choosingSide = true;
+            cmbSideFamily.SelectedIndex = side;
+            _choosingSide = false;
+
+            ChooseSideFamily();
 
             cmbHosting.Items.Add("Automatic (from the family)");
             cmbHosting.Items.Add("Host on the ceiling face");
@@ -361,6 +409,10 @@ namespace ATKINSMEC
             lblSetAll.Text = selected > 0
                 ? $"Apply to {selected} selected:"
                 : "Apply to checked rooms:";
+
+            lblHeadSel.Text = selected > 0
+                ? $"Head of {selected} selected:"
+                : "Head of selected:";
         }
 
         private void cmbFamily_SelectedIndexChanged(object sender, EventArgs e)
@@ -682,6 +734,7 @@ namespace ATKINSMEC
                     plan.AreaM2.ToString("N1"),
                     plan.FreeAreaM2.ToString("N1"),
                     SPRINKLERRULES.RuleFor(plan.Hazard).Name,
+                    HeadOf(plan),
                     plan.SprinklerCount.ToString(),
                     $"{plan.SpacingXM:N2} x {plan.SpacingYM:N2}",
                     plan.CoveragePerSprinklerM2.ToString("N1"),
@@ -696,6 +749,12 @@ namespace ATKINSMEC
                 dgvRooms.Rows[row].Cells[Col("colCeiling")].ToolTipText = HeightTip(plan);
 
                 ShowRule(dgvRooms.Rows[row], ruled);
+
+                SPRINKLERUNCHECK.Rule sided = SideRuleOf(plan);
+
+                dgvRooms.Rows[row].Cells[Col("colHead")].ToolTipText = sided == null
+                    ? string.Empty
+                    : "Sidewall by the rule: " + SPRINKLERUNCHECK.Say(sided);
 
                 if (!plan.HazardRecognised)
                 {
@@ -770,6 +829,14 @@ namespace ATKINSMEC
                         ? "no ceiling over this room's point in the ID or ARCH model - heads go at the fallback height below"
                     : part.StartsWith("ID rooms cover")
                         ? "the ID rooms inside it leave part of it out, so it is listed too, unchecked - check it if that part needs heads"
+                    : part.StartsWith("sidewall on")
+                        ? "the wall(s) needing the fewest heads with every point within the throw; \"Sidewall, other wall\" in the Head column takes the opposite one"
+                    : part.EndsWith("slid off a door or window")
+                        ? "its even spot along the wall was in front of a door, a window or glass, so it moved along the wall to the nearest clear spot"
+                    : part.StartsWith("sidewall: the other wall")
+                        ? "so the heads stay on the wall chosen first"
+                    : part.StartsWith("sidewall:")
+                        ? "no sidewall layout - set the Head to Pendent, or place these heads by hand"
                     : null;
 
                 lines.Add(why == null ? part : part + " - " + why);
@@ -813,9 +880,12 @@ namespace ATKINSMEC
                     ? $"  {ruledOut} unchecked by the rules."
                     : string.Empty);
 
+            int sideHeads = chosen.Where(p => p.Sidewall).Sum(p => p.SprinklerCount);
+
             lblTotals.Text =
                 $"Checked: {chosen.Count} room(s), {area:N0} m2, " +
-                $"{heads} sprinkler(s)." +
+                $"{heads} sprinkler(s)" +
+                (sideHeads > 0 ? $" ({sideHeads} sidewall)." : ".") +
                 (gaps > 0
                     ? $"  {gaps} below 99% coverage - shown in red."
                     : string.Empty);
@@ -952,17 +1022,28 @@ namespace ATKINSMEC
                 return;
             }
 
-            if (e.ColumnIndex != Col("colHazard"))
-                return;
-
             var plan = dgvRooms.Rows[e.RowIndex].Tag
                 as SPRINKLERPLAN.RoomPlan;
 
             if (plan == null)
                 return;
 
+            DataGridViewRow row = dgvRooms.Rows[e.RowIndex];
+
+            if (e.ColumnIndex == Col("colHead"))
+            {
+                SetHead(plan, Convert.ToString(row.Cells[Col("colHead")].Value));
+                Recalculate(plan);
+                RefreshRow(row, plan);
+                UpdateTotals();
+                return;
+            }
+
+            if (e.ColumnIndex != Col("colHazard"))
+                return;
+
             string name = Convert.ToString(
-                dgvRooms.Rows[e.RowIndex].Cells[Col("colHazard")].Value);
+                row.Cells[Col("colHazard")].Value);
 
             SPRINKLERRULES.HazardRule rule =
                 SPRINKLERRULES.Rules.FirstOrDefault(r => r.Name == name);
@@ -975,16 +1056,26 @@ namespace ATKINSMEC
 
             Recalculate(plan);
 
-            _loading = true;
+            RefreshRow(row, plan);
 
-            DataGridViewRow row = dgvRooms.Rows[e.RowIndex];
+            row.Cells[Col("colHazard")].Style.BackColor = System.Drawing.Color.Empty;
+
+            UpdateTotals();
+        }
+
+        // A row's layout columns, after its room was worked out again
+        private void RefreshRow(DataGridViewRow row, SPRINKLERPLAN.RoomPlan plan)
+        {
+            _loading = true;
 
             row.Cells[Col("colCount")].Value = plan.SprinklerCount.ToString();
             row.Cells[Col("colSpacing")].Value = $"{plan.SpacingXM:N2} x {plan.SpacingYM:N2}";
             row.Cells[Col("colPerHead")].Value = plan.CoveragePerSprinklerM2.ToString("N1");
             row.Cells[Col("colCoverage")].Value = plan.Coverage.ToString("P0");
+            row.Cells[Col("colFree")].Value = plan.FreeAreaM2.ToString("N1");
             row.Cells[Col("colNote")].Value = plan.Note;
-            row.Cells[Col("colHazard")].Style.BackColor = System.Drawing.Color.Empty;
+            row.Cells[Col("colNote")].ToolTipText = NoteTip(plan.Note);
+            row.Cells[Col("colHead")].Value = HeadOf(plan);
 
             row.Cells[Col("colCoverage")].Style.BackColor =
                 plan.Coverage < 0.99 && plan.SprinklerCount > 0
@@ -992,8 +1083,173 @@ namespace ATKINSMEC
                     : System.Drawing.Color.Empty;
 
             _loading = false;
+        }
 
-            UpdateTotals();
+        // ==================================================
+        // Head: pendent or sidewall
+        // ==================================================
+
+        private static string HeadOf(SPRINKLERPLAN.RoomPlan plan)
+        {
+            return HeadNames[!plan.Sidewall ? 0 : plan.OtherWall ? 2 : 1];
+        }
+
+        private static void SetHead(SPRINKLERPLAN.RoomPlan plan, string head)
+        {
+            int i = Array.IndexOf(HeadNames, head);
+
+            plan.Sidewall = i > 0;
+            plan.OtherWall = i == 2;
+        }
+
+        // The rule that makes a room sidewall, or null
+        private SPRINKLERUNCHECK.Rule SideRuleOf(SPRINKLERPLAN.RoomPlan plan)
+        {
+            return SPRINKLERUNCHECK.RuleFor(plan.RoomName, plan.RoomNumber, _rules, true);
+        }
+
+        // The head picked beside "Head of selected" for the selected rows
+        private void btnHeadSel_Click(object sender, EventArgs e)
+        {
+            string head = cmbHeadSel.SelectedItem as string;
+            List<SPRINKLERPLAN.RoomPlan> chosen = SelectedPlans();
+
+            if (string.IsNullOrEmpty(head) || _plans.Count == 0)
+                return;
+
+            if (chosen.Count == 0)
+            {
+                MessageBox.Show(
+                    "Select the rows first - click a row, then shift-click " +
+                    "or ctrl-click to add more.",
+                    "SPRINKLERS");
+
+                return;
+            }
+
+            Cursor previous = this.Cursor;
+            this.Cursor = Cursors.WaitCursor;
+
+            try
+            {
+                foreach (SPRINKLERPLAN.RoomPlan plan in chosen)
+                {
+                    SetHead(plan, head);
+                    Recalculate(plan);
+                }
+
+                FillGrid(CheckedKeys());
+            }
+            finally
+            {
+                this.Cursor = previous;
+            }
+        }
+
+        // Every sidewall room again - its family type or the settings changed
+        private void RecalculateSidewalls()
+        {
+            if (!_plans.Any(p => p.Sidewall))
+                return;
+
+            foreach (SPRINKLERPLAN.RoomPlan plan in _plans.Where(p => p.Sidewall))
+                Recalculate(plan);
+
+            FillGrid(CheckedKeys());
+        }
+
+        // A family type named as a sidewall head: SIDEWALL, SIDE WALL, SW,
+        // HSW, VSW as words of its name
+        private static bool LooksSidewall(string label)
+        {
+            string[] words = SPRINKLERUNCHECK.Tokens(label);
+
+            return words.Any(w => w.StartsWith("SIDEWALL", StringComparison.Ordinal) || w == "SW" || w == "HSW" || w == "VSW") ||
+                   words.Zip(words.Skip(1), (a, b) => a == "SIDE" && b.StartsWith("WALL", StringComparison.Ordinal)).Any(x => x);
+        }
+
+        // The sidewall family type chosen, or null
+        private string SideLabel()
+        {
+            int i = cmbSideFamily.SelectedIndex;
+
+            return i < 0 || i >= _facts.Count ? null : _facts[i].Label;
+        }
+
+        private void cmbSideFamily_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (_choosingSide)
+                return;
+
+            SPRINKLERSIDEWALL.SaveFamily(SideLabel() ?? string.Empty);
+
+            ChooseSideFamily();
+            RecalculateSidewalls();
+        }
+
+        // The chosen type's settings, and the line saying what they are
+        private void ChooseSideFamily()
+        {
+            string label = SideLabel();
+
+            SPRINKLERSIDEWALL.Current = label == null
+                ? new SPRINKLERSIDEWALL.Settings()
+                : SPRINKLERSIDEWALL.Load(label);
+
+            ShowSideInfo();
+        }
+
+        private void ShowSideInfo()
+        {
+            int i = cmbSideFamily.SelectedIndex;
+
+            if (i < 0 || i >= _facts.Count)
+            {
+                lblSideInfo.Text = "None chosen - needed for sidewall rooms only.";
+                return;
+            }
+
+            lblSideInfo.Text = SPRINKLERSIDEWALL.Say(SPRINKLERSIDEWALL.Current, SPRINKLERSIDEWALL.CombustibleCeiling);
+
+            new ToolTip().SetToolTip(
+                lblSideInfo,
+                lblSideInfo.Text + Environment.NewLine +
+                (_facts[i].NeedsHost
+                    ? "Face based: hosted on the wall's face."
+                    : "Placed at the wall and turned to throw into the room."));
+        }
+
+        private void btnSideSettings_Click(object sender, EventArgs e)
+        {
+            string label = SideLabel();
+
+            if (label == null)
+            {
+                MessageBox.Show("Choose the sidewall family first.", "SPRINKLERS");
+                return;
+            }
+
+            var dialog = new SPRINKLERSIDEDIALOG(label, SPRINKLERSIDEWALL.Current, SPRINKLERSIDEWALL.CombustibleCeiling);
+
+            new System.Windows.Interop.WindowInteropHelper(dialog).Owner = this.Handle;
+
+            if (dialog.ShowDialog() != true || dialog.Result == null)
+                return;
+
+            SPRINKLERSIDEWALL.Current = dialog.Result;
+            SPRINKLERSIDEWALL.CombustibleCeiling = dialog.Combustible;
+
+            if (!SPRINKLERSIDEWALL.Save(label, dialog.Result) ||
+                !SPRINKLERSIDEWALL.SaveCombustible(dialog.Combustible))
+            {
+                MessageBox.Show(
+                    "The settings could not be saved to " + SPRINKLERID.SettingsPath +
+                    ". They apply until this window is closed.",
+                    "SPRINKLERS");
+            }
+
+            ShowSideInfo();
+            RecalculateSidewalls();
         }
 
         private void Recalculate(SPRINKLERPLAN.RoomPlan plan)
@@ -1007,15 +1263,6 @@ namespace ATKINSMEC
 
         private void btnPlace_Click(object sender, EventArgs e)
         {
-            if (_symbols.Count == 0 || cmbFamily.SelectedIndex < 0)
-            {
-                MessageBox.Show(
-                    "Choose a sprinkler family first.",
-                    "SPRINKLERS");
-
-                return;
-            }
-
             List<SPRINKLERPLAN.RoomPlan> chosen = CheckedPlans();
 
             if (chosen.Count == 0)
@@ -1027,9 +1274,10 @@ namespace ATKINSMEC
                 return;
             }
 
-            int heads = chosen.Sum(p => p.SprinklerCount);
+            int pendentHeads = chosen.Where(p => !p.Sidewall).Sum(p => p.SprinklerCount);
+            int sideHeads = chosen.Where(p => p.Sidewall).Sum(p => p.SprinklerCount);
 
-            if (heads == 0)
+            if (pendentHeads + sideHeads == 0)
             {
                 MessageBox.Show(
                     "The checked rooms have no sprinklers to place.",
@@ -1038,39 +1286,81 @@ namespace ATKINSMEC
                 return;
             }
 
-            FamilySymbol symbol = _symbols[cmbFamily.SelectedIndex];
-            SymbolFacts facts = _facts[cmbFamily.SelectedIndex];
+            // Each family is needed only if some head is of its kind
+            if (pendentHeads > 0 && (_symbols.Count == 0 || cmbFamily.SelectedIndex < 0))
+            {
+                MessageBox.Show(
+                    "Choose a pendent family first.",
+                    "SPRINKLERS");
+
+                return;
+            }
+
+            if (sideHeads > 0 && (_symbols.Count == 0 || cmbSideFamily.SelectedIndex < 0))
+            {
+                MessageBox.Show(
+                    "Choose the sidewall family first.",
+                    "SPRINKLERS");
+
+                return;
+            }
+
+            FamilySymbol symbol = pendentHeads > 0 ? _symbols[cmbFamily.SelectedIndex] : null;
+            FamilySymbol sideSymbol = sideHeads > 0 ? _symbols[cmbSideFamily.SelectedIndex] : null;
 
             SPRINKLERPLAN.Hosting hosting = SelectedHosting();
 
-            string hostingText;
+            var lines = new List<string>();
 
-            switch (hosting)
+            if (pendentHeads > 0)
             {
-                case SPRINKLERPLAN.Hosting.CeilingFace:
-                    hostingText = "hosted on the ceiling face";
-                    break;
-                case SPRINKLERPLAN.Hosting.NonHosted:
-                    hostingText = "unhosted, at ceiling height";
-                    break;
-                default:
-                    hostingText = facts.NeedsHost
-                        ? "hosted on the ceiling face (this family needs a host)"
-                        : "unhosted, at ceiling height";
-                    break;
+                SymbolFacts facts = _facts[cmbFamily.SelectedIndex];
+
+                string hostingText;
+
+                switch (hosting)
+                {
+                    case SPRINKLERPLAN.Hosting.CeilingFace:
+                        hostingText = "hosted on the ceiling face";
+                        break;
+                    case SPRINKLERPLAN.Hosting.NonHosted:
+                        hostingText = "unhosted, at ceiling height";
+                        break;
+                    default:
+                        hostingText = facts.NeedsHost
+                            ? "hosted on the ceiling face (this family needs a host)"
+                            : "unhosted, at ceiling height";
+                        break;
+                }
+
+                lines.Add(
+                    $"{pendentHeads} pendent head(s) in " +
+                    $"{chosen.Count(p => !p.Sidewall && p.SprinklerCount > 0)} room(s), " +
+                    $"{facts.Label}, {hostingText}.");
+            }
+
+            if (sideHeads > 0)
+            {
+                SymbolFacts facts = _facts[cmbSideFamily.SelectedIndex];
+
+                lines.Add(
+                    $"{sideHeads} sidewall head(s) in " +
+                    $"{chosen.Count(p => p.Sidewall && p.SprinklerCount > 0)} room(s), " +
+                    $"{facts.Label}, " +
+                    (facts.NeedsHost
+                        ? "hosted on the wall face."
+                        : "at the wall, turned to throw into the room."));
             }
 
             if (MessageBox.Show(
-                    $"Place {heads} sprinkler(s) across {chosen.Count} room(s) " +
-                    $"using {facts.Label}?\r\n\r\n" +
-                    $"They will be {hostingText}, and can be removed with a " +
-                    "single undo.",
+                    "Place these sprinklers?\r\n\r\n" +
+                    string.Join("\r\n", lines) +
+                    "\r\n\r\nThey can be removed with a single undo.",
                     "SPRINKLERS",
                     MessageBoxButtons.OKCancel) != DialogResult.OK)
                 return;
 
             Cursor previous = this.Cursor;
-            this.Cursor = Cursors.WaitCursor;
 
             try
             {
@@ -1082,6 +1372,8 @@ namespace ATKINSMEC
                 _handler.Symbol = symbol;
                 _handler.Hosting = hosting;
                 _handler.LinkIds = CheckedLinkIds();
+                _handler.SideSymbol = sideSymbol;
+                _handler.SideTurn = (SPRINKLERSIDEWALL.Current ?? new SPRINKLERSIDEWALL.Settings()).Turn;
 
                 _event.Raise();
             }
@@ -1103,7 +1395,7 @@ namespace ATKINSMEC
         }
 
         // ==================================================
-        // Uncheck rules...
+        // Room rules...
         // ==================================================
 
         // The rules window (SPRINKLERUNCHECKDIALOG, WPF), over this one. OK
@@ -1140,29 +1432,52 @@ namespace ATKINSMEC
                 }
             }
 
-            _loading = true;
+            if (_plans.Count == 0)
+                return;
 
-            foreach (DataGridViewRow row in dgvRooms.Rows)
+            var ticked = new HashSet<string>();
+
+            Cursor previous = this.Cursor;
+            this.Cursor = Cursors.WaitCursor;
+
+            try
             {
-                var plan = row.Tag as SPRINKLERPLAN.RoomPlan;
+                foreach (DataGridViewRow row in dgvRooms.Rows)
+                {
+                    var plan = row.Tag as SPRINKLERPLAN.RoomPlan;
 
-                if (plan == null)
-                    continue;
+                    if (plan == null)
+                        continue;
 
-                SPRINKLERUNCHECK.Rule now = RuleOf(plan);
+                    bool was = SPRINKLERUNCHECK.RuleFor(
+                        plan.RoomName, plan.RoomNumber, before) != null;
 
-                bool was = SPRINKLERUNCHECK.RuleFor(
-                    plan.RoomName, plan.RoomNumber, before) != null;
+                    if (SPRINKLERUNCHECK.After(IsChecked(row), was, RuleOf(plan) != null))
+                        ticked.Add(plan.Key);
 
-                row.Cells[Col("colUse")].Value =
-                    SPRINKLERUNCHECK.After(IsChecked(row), was, now != null);
+                    // The head the same way: a sidewall rule newly fitting
+                    // makes the room sidewall, one no longer fitting makes
+                    // it pendent again, a head set by hand otherwise stands
+                    bool sideWas = SPRINKLERUNCHECK.RuleFor(
+                        plan.RoomName, plan.RoomNumber, before, true) != null;
 
-                ShowRule(row, now);
+                    bool sideNow = SideRuleOf(plan) != null;
+
+                    if (sideNow == sideWas || plan.Sidewall == sideNow)
+                        continue;
+
+                    plan.Sidewall = sideNow;
+                    plan.OtherWall = false;
+
+                    Recalculate(plan);
+                }
+
+                FillGrid(ticked);
             }
-
-            _loading = false;
-
-            UpdateTotals();
+            finally
+            {
+                this.Cursor = previous;
+            }
         }
     }
 }

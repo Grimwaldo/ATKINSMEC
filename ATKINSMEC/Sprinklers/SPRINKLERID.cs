@@ -309,24 +309,12 @@ namespace ATKINSMEC
         // keyword is kept: the user switched the pairing off.
         public static string LoadKeyword(string path = null)
         {
-            try
+            foreach (string raw in SettingLines(path))
             {
-                path = path ?? SettingsPath;
+                string line = raw.Trim();
 
-                if (File.Exists(path))
-                {
-                    foreach (string raw in File.ReadAllLines(path))
-                    {
-                        string line = raw.Trim();
-
-                        if (line.StartsWith("interior=", StringComparison.OrdinalIgnoreCase))
-                            return line.Substring("interior=".Length).Trim();
-                    }
-                }
-            }
-            catch
-            {
-                // the default, then
+                if (line.StartsWith("interior=", StringComparison.OrdinalIgnoreCase))
+                    return line.Substring("interior=".Length).Trim();
             }
 
             return DefaultKeyword;
@@ -334,15 +322,50 @@ namespace ATKINSMEC
 
         public static bool SaveKeyword(string keyword, string path = null)
         {
+            return ReplaceSettings(
+                path,
+                l => l.StartsWith("interior=", StringComparison.OrdinalIgnoreCase),
+                new[] { "interior=" + (keyword ?? string.Empty).Replace('\r', ' ').Replace('\n', ' ').Trim() });
+        }
+
+        // THE FILE'S LINES - shared with SPRINKLERSIDEWALL's sidewall lines,
+        // so a save rewrites only its own: none, or unreadable, = no lines
+        public static List<string> SettingLines(string path = null)
+        {
             try
             {
                 path = path ?? SettingsPath;
+
+                if (File.Exists(path))
+                    return File.ReadAllLines(path).Select(l => l.TrimEnd('\r')).ToList();
+            }
+            catch
+            {
+                // none, then
+            }
+
+            return new List<string>();
+        }
+
+        // Every line drop() picks taken out, the new ones added, the rest
+        // kept as they were
+        public static bool ReplaceSettings(string path, Func<string, bool> drop, IEnumerable<string> add)
+        {
+            try
+            {
+                path = path ?? SettingsPath;
+
+                List<string> lines = SettingLines(path)
+                    .Where(l => !l.StartsWith("#", StringComparison.Ordinal) && l.Trim().Length > 0 && !drop(l.Trim()))
+                    .ToList();
+
+                lines.AddRange(add ?? Enumerable.Empty<string>());
 
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
 
                 File.WriteAllText(
                     path,
-                    "# ATKINSMEC SPRINKLERS\ninterior=" + (keyword ?? string.Empty).Replace('\r', ' ').Replace('\n', ' ').Trim() + "\n",
+                    "# ATKINSMEC SPRINKLERS\n" + string.Join("\n", lines) + "\n",
                     new UTF8Encoding(false));
 
                 return true;
