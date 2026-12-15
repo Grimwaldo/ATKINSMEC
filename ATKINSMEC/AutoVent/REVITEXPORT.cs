@@ -337,6 +337,9 @@ namespace ATKINSMEC
                 report.AppendLine(done.Balance.Moved.Count + " airflow(s) found in it from before were cleared, " +
                                   "each kept in a note on its cell (listed above).");
 
+            if (done.Balance.Upgraded)
+                report.AppendLine("A room with a % and no exhaust now keeps its own fresh air (it was 0).");
+
             report.AppendLine();
             report.Append("Saved to: " + TargetPath);
 

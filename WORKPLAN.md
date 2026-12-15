@@ -1,113 +1,41 @@
 # Work plan — state and next steps
 
-## SPRINKLERS: sidewall heads - 2026-12-15
+## AUTOVENT: Airflow for Balancing - a room with no exhaust keeps its fresh air - 2026-12-15
 
-User: "how can we manage sidewall sprinklers"; a proposal was sent and
-the user said "lets do the sidewall sprinklers proposal". What was agreed
-and built:
+User asked: a second balancing column for fresh air, or AL above 100 %?
+"above 100% should be considered a positive pressure for the room".
+Discussed: one column (AL already gives fresh = % x exhaust, so above
+100 % is positive), no second column (a % of the fresh air setting the
+exhaust would cut it below Table 6-4; both filled = a circle). Three
+fixes offered; the user took the first only ("dont do number 2 and 3
+for now"): **a room with no exhaust ignores the %** and keeps its own
+fresh air (110 % of nothing had made an office 0). Not done, on hold:
+never below the ASHRAE fresh air at 100 %+; 100 %+ to the terminals
+(still "sheet only"). The formula gains `AND(..., SUM(AM)>0)`; an update
+upgrades sheets made 8-15 Dec (`VENTBALANCE.Upgrade`); `ForTerminals`
+gives a no-exhaust room its whole fresh air. officetest 679 (three
+mutations caught). Built 2022 / 2025 / 2027 + AUTOVENT-only. In PR 12.
+Not run in Revit. Levels and rooms' New values on a sheet of 8-15 Dec
+show what its own formulas give (0) until it is updated.
 
-- **Which rooms**: a **Head** column per room (Pendent / Sidewall /
-  "Sidewall, other wall") and "Head of selected: [..] Apply" in the
-  hazard group. Room rules (the button is now **Room rules...**) have an
-  **Action**: Uncheck or Sidewall. Never decided from room width alone.
-- **Limits** (NFPA 13 standard sidewall, exact feet, so 4.27 m not 4.3):
-  light 14 ft along the wall / 14 ft throw / 196 ft2 a head (12 ft /
-  120 ft2 under a combustible ceiling); ordinary only if the type is
-  listed for it (10 / 10 / 100 ft2, 80 combustible); extra refused.
-  Heads at least 1.8 m apart, at least 100 mm and at most half a spacing
-  from the end wall. **Sidewall settings...** per family TYPE: typed
-  along / throw / area for extended coverage (blank = NFPA), listed for
-  ordinary, turn, below the ceiling (100 mm), off the wall (100 mm);
-  "combustible ceiling" for every sidewall room. Saved on this PC in
-  `sprinkler_settings.txt` (`sidewall=`, `sidecombustible=`,
-  `sidefamily=` lines; the ID keyword line kept).
-- **Layout** (`SPRINKLERSIDEWALL.Lay`, Revit-free): the room's smallest
-  rectangle; a room under 90 % of it is "not a rectangle" (no heads).
-  Each side's usable wall = wall edges along it, less glass (curtain
-  walls), separation lines and doors / windows within 600 mm of it
-  (+150 mm each end). The fewest heads with every point within the throw:
-  one wall, else both opposite walls with the second row staggered.
-  Heads slide off doors along the wall. "Sidewall, other wall" takes the
-  opposite wall. Too deep for two throws: no heads, "needs pendents too".
-- **Placing**: a second list, **Sidewall family:** (pre-picked: a type
-  named SIDEWALL / SIDE WALL / SW / HSW / VSW). Face-based types are
-  hosted on the wall's room-side face (the link's); others are placed
-  free and turned so the pipe connector's opposite (or the facing) points
-  into the room, plus the settings' turn. Pendent and sidewall heads in
-  one transaction, one undo.
-- Not in v1 (a note instead): L-shaped rooms, a room mixing pendents and
-  sidewalls, sloped ceilings, beams in the throw. A wall from a nested
-  link counts as a wall but cannot host a face-based head (fails, counted).
-- `sprinklerruletest`: 35 new checks (28 sidewall layout, 7 rule action); 10 of 11
-  mutations caught (the 11th, the 1.8 m early stop, is also enforced by
-  the row check). Built 2022 / 2025 / 2027 + AutoVent edition; anchorsim
-  unchanged (9). **Never run in Revit, windows never opened**: the
-  boundary reading (`EdgesOf`), door / window boxes, wall-face hosting
-  and the turning (`TurnToThrow`) are untried. To try: SPRINKLERS → List
-  rooms → set a corridor's Head to Sidewall → read Count / Note → pick a
-  sidewall family → Place; check the heads face into the room.
+## AUTOVENT: Levels and rooms shows every sheet column, Airflow for Balancing too - 2026-12-14
 
-## SPRINKLERS: ID rooms inside ARCH rooms; clear height floor finish to ceiling - 2026-12-15
-
-User: "use the redundant room method that was used in the autovent to
-link the ID rooms that are found inside the ARCH rooms, from the ceiling
-inside ID room or the arch room the addin should determine the clear
-height from the finishing floor to the ceiling". Discussed first (the
-user's standing rule); the user said yes to four points:
-
-1. ID rooms cover less than 95 % of an ARCH room -> the ARCH room stays
-   listed, UNCHECKED, note "ID rooms cover N% of it".
-2. An ID room inside no ARCH room is listed only when its model is ticked.
-3. Finished floor = the top of the floor finish under the room (ID model
-   first, then ARCH) within 300 mm of the room's floor (an ID room in an
-   ARCH room: the higher of the two room floors); none = that floor.
-4. Ceiling = the ceiling's real UNDERSIDE at the room's point (faces, not
-   the box), ID model first, then ARCH; the lowest one over the floor.
-   A bulkhead under the point gives the whole room its height (one
-   height a room, for now).
-
-- "Interior (ID) models:" box in the source group (default `IND, ID`,
-  AUTOVENT's rule, saved on this PC in `sprinkler_settings.txt`; blank =
-  off). Interior models are searched WHETHER TICKED OR NOT while an ARCH
-  model is ticked. Pairing = AUTOVENT's points + same-storey rule.
-- Grid: "In ARCH room" column; "Clear m" (tooltip: where floor and
-  ceiling came from). Rows: by floor, an ARCH room then its ID rooms.
-- `ATKINSMEC_sprinklers_log.txt` on every listing: pairs, rooms left
-  out and why, every room's floor and ceiling.
-- `sprinklerruletest` covers SPRINKLERID (6 mutations caught); built
-  2022 / 2025 / 2027 + AutoVent edition. **Never run in Revit**: the face
-  reading (`SPRINKLERROOMS.ReadFaces`), the pairing on a real ID model and
-  the ceiling hosting on an ID ceiling are untried. Risk carried over from
-  before: a ceiling above the room's top (+150 mm) is ignored - a room
-  left at Revit's default 2438 mm height under a 2.7 m ceiling reads "no
-  ceiling found". To try: tick the ARCH model, List rooms - ID rooms show
-  under their ARCH room; read the log.
-
-## SPRINKLERS: electrical / IDF rooms unchecked by rules; links by model - 2026-12-15
-
-User: "for the sprinklers addin, make a rule window like the autovent to
-uncheck the elec. rooms and IDF rooms automatically from the list", then
-"also make it list the links models itself no the link instances".
-
-- **Uncheck rules...** (renamed **Room rules...** with the sidewall
-  action, same day; bottom of the rooms list, beside Uncheck
-  selected) opens the rules window - AUTOVENT's occupancy rules window,
-  same look: a row per rule (Room: Name / Number, Match: contains /
-  equals, Words, ✕), Add rule, Reset to defaults, Try a room, OK /
-  Cancel. Built in: name contains ELEC, name contains IDF. List rooms
-  leaves every room a rule fits unchecked, its name grey, the rule on
-  hover; the counts say how many. Saved on this PC (not per model).
-- The links list has one row per linked model ("(placed 3 times)" when
-  it is); ticking it lists every placement's rooms, as ticking every
-  placement did.
-- A refill no longer re-decides the ticks: switching the hazard mode back
-  to automatic re-ticked every room, and Apply on selected rows unchecked
-  every OTHER room. Both now keep the ticks as they stand.
-- `sprinklerruletest` (Revit-free) passes in the cloud; built 2022 /
-  2025 / 2027 there. **The rules window has not been opened (WPF, needs
-  the PC) and nothing has run in Revit.** To try: SPRINKLERS → tick the
-  arch model → List rooms - ELEC / IDF rooms unchecked; Uncheck rules...
-  → add "SERVER" → OK - server rooms uncheck at once.
+User: "i cant see the airflow for balancing column in the levels and
+rooms window, also many columns from excel sheet are missing from the
+levels and rooms window". Since 2026-10-28 the calculation block showed
+only columns a formula works out (`VENTWHATIF.ColumnsFor`, now gone): 9
+of the office template's 23 were left out - Room Height, No of Bedrooms,
+Alternate approach (Y), % increment (Z), Room/Area served by unit, Air
+Changes Per hour, Over-ride, Airflow for Balancing, Remarks. Now every
+headed, unhidden column after the Space block that the window does not
+show already; the block is headed **Sheet columns** (Columns...: "Sheet
+columns", same key). A balanced room's Sheet / New values Fresh show the
+sheet's own figure (terminals' + balancing), italic, the split on hover;
+Write unchanged (terminals' part). officetest 673 (two mutations
+caught); arrangeflowtest has a new balanced-room block and ventpreview
+all 23 columns + a balanced toilet - both compiled, **NOT run (WPF,
+need the PC)**. Built 2022 / 2025 / 2027 + AUTOVENT-only. Not run in
+Revit. Still open: typing a % in the window (it shows the sheet's).
 
 ## Rebuild.cmd - one double-click to rebuild after a change - 2026-12-14
 

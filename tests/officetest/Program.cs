@@ -1670,30 +1670,35 @@ internal static class Program
                       label + ": the other columns, none shown already, labelled without the sign-off cells - " +
                       string.Join(" | ", columns.Select(c => c.Letter + " " + c.Label + (c.Units.Length > 0 ? " (" + c.Units + ")" : ""))));
 
-                // ---- only the calculation, for the rooms' own rows (user,
-                // 2026-10-28: "many columns are empty without headers"): a
-                // column a formula works out with something in it
-                List<int> roomRows = VENTSHEET.LoadedRows.Select(r => r.Value.Row).Where(r => r > 0).ToList();
-                List<VENTFLOWS.CalcColumn> worked = w.ColumnsFor(roomRows);
-
+                // ---- EVERY column, typed or empty too (user, 2026-12-14: "many
+                // columns from excel sheet are missing") - from 2026-10-28 to
+                // then only those a formula worked out
                 using (var p = new ExcelPackage(new FileInfo(path)))
                 {
                     ExcelWorksheet ws = p.Workbook.Worksheets["Occ"];
 
+                    List<int> roomRows = VENTSHEET.LoadedRows.Select(r => r.Value.Row).Where(r => r > 0).ToList();
+
                     bool Formula(int col) => roomRows.Any(r => !string.IsNullOrEmpty(ws.Cells[r, col].Formula));
 
-                    List<VENTFLOWS.CalcColumn> typed = columns.Where(c => !Formula(c.Col)).ToList();
+                    string[] wanted = { "Room Height", "No of Bedrooms", "Air Changes", "Over-ride", "Airflow for Balancing", "Remarks" };
 
-                    Check(worked.Count > 0 && worked.All(c => Formula(c.Col)) && worked.Contains(rp) && worked.Contains(actual) &&
-                          typed.Count > 0 && !worked.Intersect(typed).Any(),
-                          label + ": the calculation shown - worked out by a formula - " + worked.Count + " of " + columns.Count +
-                          "; typed left out: " + string.Join(", ", typed.Select(c => c.Letter + " " + c.Label)));
+                    List<string> missing = wanted.Where(h => !columns.Any(c => c.Heading.Contains(h))).ToList();
+
+                    int first = Math.Max(layout.SpaceEndCol, layout.SpaceNameCol) + 1;
+
+                    int headed = Enumerable.Range(first, ws.Dimension.End.Column - first + 1)
+                                           .Count(c => !ws.Column(c).Hidden && !shown.Contains(c) &&
+                                                       Enumerable.Range(layout.HeaderRow, layout.HeaderEndRow - layout.HeaderRow + 1)
+                                                                 .Any(r => !string.IsNullOrWhiteSpace(ws.Cells[r, c].Text)));
+
+                    Check(missing.Count == 0 && columns.Any(c => !Formula(c.Col)) && columns.Count == headed,
+                          label + ": every headed column the window does not show already, typed ones too - " + columns.Count + " of " +
+                          headed + (missing.Count == 0 ? "" : "; missing: " + string.Join(", ", missing)));
                 }
 
                 Check(actual.Label == "Total Outside Air based on Actual Occupancy",
                       label + ": a column called by its own heading, not the formula written under it - " + actual.Label);
-
-                Check(w.ColumnsFor(new int[0]).Count == 0, label + ": no rooms, no calculation shown");
 
                 Check(w.FreshChoices(office).Contains("Office Space") && w.ExhaustChoices(office).Contains("Toilets - public") &&
                       w.UseChoices(office).Contains(VENTOCCUPANCY.LightUse),
@@ -3140,17 +3145,30 @@ internal static class Program
               "IF(AND(RC[-10]=\"\",RC[-3]=\"\"),\"\",IF(RC[-2]=\"Yes\",CEILING.MATH(RC[-3],5),CEILING.MATH(MAX(RC[-3],RC[-5]),5)))",
               "the exhaust total no longer reads the balancing cell - and reads as if written without it");
 
-        Check(made.Fresh && f[27].StartsWith("IF(SUM(RC[11])>0,CEILING(SUM(RC[11])*SUM(RC[12]),5),") &&
+        Check(made.Fresh && !made.Upgraded &&
+              f[27].StartsWith("IF(AND(SUM(RC[11])>0,SUM(RC[12])>0),CEILING(SUM(RC[11])*SUM(RC[12]),5),") &&
               f[27].EndsWith(officeFresh.TrimStart('+') + ")") && VENTBALANCE.Reads(shape, f[27]),
-              "the fresh air: the % of the exhaust first, the office's formula after it");
+              "the fresh air: the % of the exhaust first - where there is an exhaust - the office's formula after it");
 
         Check(f[38] == null, "no formula in the template's balancing cell - it is typed room by room");
 
         string fresh1 = f[27], exhaust1 = f[39];
         VENTBALANCE.Done again = VENTBALANCE.Formulas(shape, f);
 
-        Check(!again.Fresh && !again.ExhaustFreed && f[27] == fresh1 && f[39] == exhaust1,
+        Check(!again.Fresh && !again.ExhaustFreed && !again.Upgraded && f[27] == fresh1 && f[39] == exhaust1,
               "made once: a second export changes nothing");
+
+        // ---- a sheet made 8-15 Dec: no test of the exhaust (2026-12-15:
+        // 110 % of an office's no exhaust made its fresh air 0)
+        string before = "IF(SUM(RC[11])>0,CEILING(SUM(RC[11])*SUM(RC[12]),5)," + officeFresh.TrimStart('+') + ")";
+        var g = new string[41];
+        g[27] = before;
+        g[39] = exhaust1;
+
+        VENTBALANCE.Done upgraded = VENTBALANCE.Formulas(shape, g);
+
+        Check(VENTBALANCE.Reads(shape, before) && upgraded.Upgraded && !upgraded.Fresh && g[27] == fresh1,
+              "a fresh air formula of 8-15 Dec given the exhaust test, nothing else - " + Short(g[27]));
 
         Check(VENTBALANCE.Simplify("IF(\"\"=\"\",A1,B1)+IF(\"\"<>\"\",A1,B1)+AND(A1=1,\"\"=\"\")") == "A1+B1+AND(A1=1)" &&
               VENTBALANCE.Simplify("CONCAT(\"IF(\"\"\"\"=\"\"\"\",1,2)\",COUNTIF(A1:A2,\"\"))") ==
@@ -3160,7 +3178,8 @@ internal static class Program
         // ---- a new workbook
         //   101 toilet: 10 ach -> 85 L/s exhaust; 80 % -> 68 -> 70 L/s fresh air
         //   102 store: "Over-ride" Yes, no air changes, 90 % -> no exhaust
-        //       (an airflow 0.9 would have made it 5 L/s) and 0 fresh air
+        //       (an airflow 0.9 would have made it 5 L/s), so its own fresh
+        //       air - none
         //   103 office: nothing typed in the cell - its alternate 30 L/s
         //   104 + 105 WCs, one extract total: 25 L/s each, 100 % and 50 %
         //       of their OWN exhaust -> 25 and 15, not 50 and 0
@@ -3177,10 +3196,13 @@ internal static class Program
         VENTTEMPLATE.Room wc4 = Rm("9:8", "WC 4", "108", 5), wc5 = Rm("9:9", "WC 5", "109", 5);
         wc4.Merge = wc5.Merge = wc4.ExtractMerge = wc5.ExtractMerge = "9:8";
 
+        //   110 office, no exhaust: 110 % of nothing - its own 40 L/s kept
+        //       (agreed 2026-12-15), all of it to the terminals
         var levels = new List<VENTTEMPLATE.Level>
         {
             L("LEVEL 01", 0, Rm("9:1", "TOILET", "101", 10), Rm("9:2", "STORE", "102", 10),
-                             Rm("9:3", "OFFICE", "103", 20), wc1, wc2, office2, wc3, wc4, wc5)
+                             Rm("9:3", "OFFICE", "103", 20), wc1, wc2, office2, wc3, wc4, wc5,
+                             Rm("9:10", "OFFICE 3", "110", 20))
         };
 
         string path = Path.Combine(Out, "balancing.xlsx");
@@ -3228,6 +3250,8 @@ internal static class Program
             Put("108", layout.BalancingCol, 1d);
             Put("109", ach, 6d);
             Put("109", alternate, 10d);
+            Put("110", alternate, 40d);
+            Put("110", layout.BalancingCol, 1.1);
 
             p.SaveAs(new FileInfo(typed));
         }
@@ -3244,11 +3268,15 @@ internal static class Program
             Check(Val(ws, RowOf(ws, layout, "101"), layout.ExhaustAirCol) == 85 && At("101", layout.FreshAirCol) == "70",
                   "80 % of the toilet's 85 L/s exhaust: 70 L/s fresh air - " + At("101", layout.FreshAirCol) + " / " + At("101", layout.ExhaustAirCol));
 
-            Check(At("102", layout.ExhaustAirCol) == "" && At("102", layout.FreshAirCol) == "0",
-                  "the store's 90 % is no exhaust (it was 5 L/s as an airflow) - '" + At("102", layout.ExhaustAirCol) + "', fresh '" + At("102", layout.FreshAirCol) + "'");
+            Check(At("102", layout.ExhaustAirCol) == "" && At("102", layout.FreshAirCol) == "",
+                  "the store's 90 % is no exhaust (it was 5 L/s as an airflow), so its fresh air is its own, none - '" +
+                  At("102", layout.ExhaustAirCol) + "', fresh '" + At("102", layout.FreshAirCol) + "'");
 
             Check(At("103", layout.FreshAirCol) == "30",
                   "nothing in the cell: the fresh air as before - " + At("103", layout.FreshAirCol));
+
+            Check(At("110", layout.ExhaustAirCol) == "" && At("110", layout.FreshAirCol) == "40",
+                  "110 % in an office with no exhaust: its own 40 L/s kept, not 0 - '" + At("110", layout.FreshAirCol) + "'");
 
             Check(Val(ws, RowOf(ws, layout, "104"), layout.ExhaustAirCol) == 50 && At("105", layout.ExhaustAirCol) == "" &&
                   At("104", layout.FreshAirCol) == "25" && At("105", layout.FreshAirCol) == "15",
@@ -3285,6 +3313,10 @@ internal static class Program
               "a merged group's total less its rooms' balancing air: 50 - 20 = 30; 35 - 25 = 10 (108's own exhaust worked out) - " +
               Read("106").FreshAir + ", " + Read("108").FreshAir);
 
+        Check(Read("110").FreshAir == 40 && Read("110").BalancingAir == 0,
+              "the office with a % and no exhaust: its 40 L/s to the terminals, none of it balancing - " +
+              Read("110").FreshAir + " (" + Read("110").BalancingAir + ")");
+
         // ...and so do Levels and rooms' New values (VENTWHATIF)
         using (VENTWHATIF w = VENTWHATIF.Open(typed, "Vent", out string trouble))
         {
@@ -3295,6 +3327,32 @@ internal static class Program
             Check(calc != null && calc[RowIn("101")].Air.Fresh == 0 && calc[RowIn("103")].Air.Fresh == 30 &&
                   calc[RowIn("106")].Air.Fresh == 30 && calc[RowIn("108")].Air.Fresh == 10,
                   "New values leave it out too" + (trouble == null ? "" : " - " + trouble));
+
+            if (calc == null)
+                return;
+
+            // ...and keep it beside, for Levels and rooms to show the sheet's
+            // own figure (user, 2026-12-14: "i cant see the airflow for
+            // balancing column in the levels and rooms window")
+            Check(calc[RowIn("101")].Balancing == 70 && calc[RowIn("103")].Balancing == 0 &&
+                  calc[RowIn("106")].Balancing == 20 && calc[RowIn("108")].Balancing == 25 &&
+                  calc[RowIn("110")].Balancing == 0 && calc[RowIn("110")].Air.Fresh == 40,
+                  "the balancing air kept beside the terminals' - 70, 0, 20, 25: " + calc[RowIn("101")].Balancing + ", " +
+                  calc[RowIn("103")].Balancing + ", " + calc[RowIn("106")].Balancing + ", " + calc[RowIn("108")].Balancing);
+
+            VENTFLOWS.CalcColumn balancing = w.Columns.FirstOrDefault(c => c.Col == w.Layout.BalancingCol);
+
+            Check(balancing != null && balancing.Label == "Airflow for Balancing" && balancing.Units == "%" &&
+                  calc[RowIn("101")].Cells[balancing.Col] == "80%" && calc[RowIn("103")].Cells[balancing.Col] == "",
+                  "Airflow for Balancing among the sheet's columns, as it reads - " +
+                  (balancing == null ? "missing" : balancing.Label + " (" + balancing.Units + "), '" + calc[RowIn("101")].Cells[balancing.Col] + "'"));
+
+            // A room worked out again (a choice made): the same
+            calc = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy> { [RowIn("101")] = new VENTARRANGE.RoomOccupancy { Occupants = 5 } });
+
+            Check(calc[RowIn("101")].Air.Fresh == 0 && calc[RowIn("101")].Balancing == 70,
+                  "...worked out again with a choice: still 0 to terminals, 70 balancing - " +
+                  calc[RowIn("101")].Air.Fresh + ", " + calc[RowIn("101")].Balancing);
         }
 
         // ---- an update of a sheet from before: the cell held airflows
@@ -3397,6 +3455,62 @@ internal static class Program
             Check(ws.Cells[r101, layout.BalancingCol].Comment != null &&
                   ws.Cells[r101, layout.BalancingCol].Comment.Text.StartsWith("Was 120 l/s"),
                   "...and the note on 101 still there");
+        }
+
+        // ---- an update of a sheet made 8-15 Dec, with no exhaust test: given it
+        string madeBefore = Path.Combine(Out, "balancing-8-15dec.xlsx");
+        string madeBeforeOut = Path.Combine(Out, "balancing-8-15dec-updated.xlsx");
+
+        using (var p = new ExcelPackage(new FileInfo(typed)))
+        {
+            ExcelWorksheet ws = p.Workbook.Worksheets["Vent"];
+            VENTSHEET.SheetLayout layout = VENTSHEET.DetectLayout(ws, false);
+            int changed = 0;
+
+            for (int r = layout.FirstDataRow; r <= ws.Dimension.End.Row; r++)
+            {
+                string now = ws.Cells[r, layout.FreshAirCol].FormulaR1C1;
+
+                if (string.IsNullOrEmpty(now))
+                    continue;
+
+                string then = now.Replace("IF(AND(SUM(RC[11])>0,SUM(RC[12])>0),", "IF(SUM(RC[11])>0,");
+
+                if (then != now)
+                {
+                    ws.Cells[r, layout.FreshAirCol].FormulaR1C1 = then;
+                    changed++;
+                }
+            }
+
+            p.Workbook.Calculate();
+
+            Check(changed > 0 && ws.Cells[RowOf(ws, layout, "110"), layout.FreshAirCol].Text == "0",
+                  "a sheet as made 8-15 Dec: 110 % of the office's no exhaust was 0 L/s - '" +
+                  ws.Cells[RowOf(ws, layout, "110"), layout.FreshAirCol].Text + "' (" + changed + " formulas)");
+
+            p.SaveAs(new FileInfo(madeBefore));
+        }
+
+        done = Update(madeBefore, madeBeforeOut, levels, ticked, new List<string> { "LEVEL 01" });
+
+        Check(done.Balance.Upgraded && !done.Balance.Fresh && done.Balance.Moved.Count == 0,
+              "its update gives the fresh air the exhaust test, moves no % - upgraded " + done.Balance.Upgraded +
+              ", made " + done.Balance.Fresh + ", moved " + done.Balance.Moved.Count);
+
+        using (var p = new ExcelPackage(new FileInfo(madeBeforeOut)))
+        {
+            ExcelWorksheet ws = p.Workbook.Worksheets["Vent"];
+            VENTSHEET.SheetLayout layout = VENTSHEET.DetectLayout(ws, false);
+
+            p.Workbook.Calculate();
+
+            string At(string number) => ws.Cells[RowOf(ws, layout, number), layout.FreshAirCol].Text;
+
+            Check(At("110") == "40" && At("101") == "70" && At("104") == "25" && At("105") == "15" &&
+                  At("106") == "50" && At("108") == "35",
+                  "...the office's 40 back; every other room as before - 110 " + At("110") + ", 101 " + At("101") + ", 104/105 " +
+                  At("104") + "/" + At("105") + ", 106 " + At("106") + ", 108 " + At("108"));
         }
     }
 

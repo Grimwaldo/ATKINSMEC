@@ -571,6 +571,10 @@ namespace ventpreview
             Explain("23:2", "Dwelling Unit", "", people: 1);
             sheet["21:6"].AreaM2 = 14.0;
 
+            // A toilet balanced at 50 % of its 10 L/s exhaust (2026-12-08):
+            // 5 L/s of fresh air the sheet's only
+            sheet["20:58"].Balancing = 5;
+
             var carrying = new System.Collections.Generic.Dictionary<string, ATKINSMEC.VENTFLOWS.Air>
             {
                 ["10:31"] = A(10, none),
@@ -616,11 +620,13 @@ namespace ventpreview
 
             var formulas = new ATKINSMEC.VENTFLOWS.Formulas
             {
-                // As KIFAF 7.xlsx's Ventilation sheet's calculation comes out
-                // (VENTWHATIF.ColumnsFor, 2026-10-28) - wider than the
-                // window, so it scrolls
+                // As KIFAF 7.xlsx's Ventilation sheet's columns come out
+                // (VENTWHATIF.Columns: every one, typed ones too since
+                // 2026-12-14) - wider than the window, so it scrolls
                 Columns =
                 {
+                    Calc(12, "L", "Room Height, H", "m"),
+                    Calc(13, "M", "No of Bedrooms in a dwelling unit Nb", ""),
                     Calc(16, "P", "People Outdoor Air Rate Rp", "L/s*person"),
                     Calc(17, "Q", "Area Outdoor Air Rate Ra", "l/s.m²"),
                     Calc(18, "R", "Occupant Density", "# / 100 m²"),
@@ -630,9 +636,18 @@ namespace ventpreview
                     Calc(22, "V", "Total Outside Air based on Default Occupancy", "l/s"),
                     Calc(23, "W", "OutSide Airflow Used", "l/s"),
                     Calc(24, "X", "OutSide Fresh Airflow Used (based on actual occupancy)", "l/s"),
+                    Calc(25, "Y", "Alternate Approash for OutSide Airflow based on Air balancing", "l/s"),
+                    Calc(26, "Z", "Perce-ntage Incre-ment", "%"),
+                    Calc(28, "AB", "Room/Area served by unit", ""),
                     Calc(32, "AF", "Exhasut Rate", "L/s*unit"),
                     Calc(33, "AG", "Exhasut Rate", "L/s*m²"),
-                    Calc(34, "AH", "Total Exhaust", "l/s")
+                    Calc(34, "AH", "Total Exhaust", "l/s"),
+                    Calc(35, "AI", "Air Changes Per hour", "No."),
+                    Calc(36, "AJ", "Total Exhaust", "l/s"),
+                    Calc(37, "AK", "Over-ride ASHRAE Value?", ""),
+                    Calc(38, "AL", "Airflow for Balancing", "%"),
+                    Calc(40, "AN", "Served By", ""),
+                    Calc(41, "AO", "Remarks", "")
                 },
                 FreshChoices = new System.Collections.Generic.List<string> { "Dwelling Unit", "Common Corridors", "Office Space" },
                 ExhaustChoices = new System.Collections.Generic.List<string> { "Toilets - private (residential)", "Residential kitchens- Apartments" },
@@ -646,8 +661,12 @@ namespace ventpreview
                         ATKINSMEC.VENTARRANGE.RoomOccupancy mine;
                         chosen.TryGetValue(row.Key, out mine);
 
-                        var one = new ATKINSMEC.VENTFLOWS.Calc { Air = row.Value.Air.Copy() };
+                        var one = new ATKINSMEC.VENTFLOWS.Calc { Air = row.Value.Air.Copy(), Balancing = row.Value.Balancing };
                         bool dwelling = row.Value.FreshCategory == "Dwelling Unit";
+
+                        one.Cells[12] = "3.0";
+                        one.Cells[37] = "No";
+                        one.Cells[38] = row.Value.Balancing > 0 ? "50%" : "";
 
                         one.Cells[16] = row.Value.FreshCategory.Length == 0 ? "" : "2.5";
                         one.Cells[17] = row.Value.FreshCategory.Length == 0 ? "" : dwelling ? "0.3" : "0.3";
