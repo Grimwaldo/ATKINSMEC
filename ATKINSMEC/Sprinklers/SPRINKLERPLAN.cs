@@ -47,6 +47,25 @@ namespace ATKINSMEC
 
             public string Key { get; set; }
 
+            // WHERE THE CLEAR HEIGHT CAME FROM (SPRINKLERID): "ID ceiling" /
+            // "ARCH ceiling" / "" (none - the fallback), and "ID floor" /
+            // "ARCH floor" / "room floor"; the placement the ceiling is in,
+            // for hosting the heads on it
+            public string CeilingFrom { get; set; }
+            public string FloorFrom { get; set; }
+            public long CeilingLinkId { get; set; }
+
+            // AN INTERIOR (ID) ROOM, and the ARCH room it stands in
+            // ("number name"), if any; GroupNumber sorts it under that room
+            public bool Interior { get; set; }
+            public string Inside { get; set; }
+            public string GroupNumber { get; set; }
+
+            // An ARCH room its ID rooms cover only partly (IdCover, 0..1;
+            // NaN for every other room): listed, but unchecked
+            public bool StartUnchecked { get; set; }
+            public double IdCover { get; set; } = double.NaN;
+
             // Captured once so hazard changes need no Revit API access
             public SPRINKLERLAYOUT.RoomShape Shape { get; set; }
 
@@ -55,15 +74,6 @@ namespace ATKINSMEC
             // Room extents in host coordinates, for the Show button
             public XYZ BoxMin { get; set; }
             public XYZ BoxMax { get; set; }
-        }
-
-        private class CeilingBox
-        {
-            public double MinX { get; set; }
-            public double MaxX { get; set; }
-            public double MinY { get; set; }
-            public double MaxY { get; set; }
-            public double UnderZ { get; set; }
         }
 
         // How a family wants to be placed
@@ -123,141 +133,136 @@ namespace ATKINSMEC
         // Gathering and calculating
         // ==================================================
 
+        // THE ROOMS LISTED, each with its layout: which rooms, and their
+        // finished floor and ceiling, are SPRINKLERROOMS.Gather's - ARCH
+        // rooms and the interior (ID) rooms inside them (user, 2026-12-15).
+        // found: what the gathering did, for the window's status line.
         public static List<RoomPlan> BuildPlans(
             Document hostDoc,
             IEnumerable<long> linkIds,
             HashSet<string> levels,
-            double fallbackCeilingM)
+            double fallbackCeilingM,
+            string interiorKeyword,
+            out SPRINKLERROOMS.Result found)
         {
             var plans = new List<RoomPlan>();
 
-            foreach (long linkId in linkIds)
+            found = SPRINKLERROOMS.Gather(hostDoc, linkIds, levels, interiorKeyword);
+
+            // Each placement's walls, read once and only if a room needs them
+            var wallsOf = new Dictionary<long, List<WallRect>>();
+
+            Func<SPRINKLERROOMS.Placement, List<WallRect>> walls = p =>
             {
-                RevitLinkInstance link =
-                    hostDoc.GetElement(REVITCOMPAT.NewId(linkId))
-                    as RevitLinkInstance;
+                List<WallRect> read;
 
-                if (link == null)
-                    continue;
-
-                Document linkDoc = link.GetLinkDocument();
-
-                if (linkDoc == null)
-                    continue;
-
-                Transform linkToHost = link.GetTransform();
-
-                List<CeilingBox> ceilings = CollectCeilings(linkDoc, linkToHost);
-                List<WallRect> walls = CollectWalls(linkDoc, linkToHost);
-
-                var rooms =
-                    new FilteredElementCollector(linkDoc)
-                    .OfCategory(BuiltInCategory.OST_Rooms)
-                    .WhereElementIsNotElementType()
-                    .Cast<Room>()
-                    .Where(r => r.Area > 0);
-
-                foreach (Room room in rooms)
+                if (!wallsOf.TryGetValue(p.Id, out read))
                 {
-                    Element level = linkDoc.GetElement(room.LevelId);
-
-                    string levelName = level == null
-                        ? string.Empty
-                        : level.Name;
-
-                    if (levels != null &&
-                        levels.Count > 0 &&
-                        !levels.Contains(levelName.Trim()))
-                        continue;
-
-                    Parameter nameParam =
-                        room.get_Parameter(BuiltInParameter.ROOM_NAME);
-
-                    string roomName = nameParam == null
-                        ? string.Empty
-                        : nameParam.AsString();
-
-                    bool recognised;
-
-                    SPRINKLERRULES.Hazard hazard =
-                        SPRINKLERRULES.Guess(roomName, out recognised);
-
-                    var plan = new RoomPlan
-                    {
-                        LevelName = levelName,
-                        RoomName = roomName,
-                        RoomNumber = room.Number,
-                        AreaM2 = SPRINKLERLAYOUT.SquareFeetToSquareMetres(room.Area),
-                        Hazard = hazard,
-                        HazardRecognised = recognised,
-                        Key = linkId + ":" + room.Id.ToValue(),
-                        Points = new List<XYZ>(),
-                        Note = string.Empty
-                    };
-
-                    // Height is only used to sit the sprinklers at the
-                    // ceiling; the layout itself is a plan problem
-                    bool fromCeiling;
-
-                    double ceilingZ = CeilingElevation(
-                        room,
-                        linkToHost,
-                        ceilings,
-                        fallbackCeilingM,
-                        out fromCeiling);
-
-                    plan.CeilingFound = fromCeiling;
-
-                    BoundingBoxXYZ bbox = room.get_BoundingBox(null);
-
-                    double floorZ = bbox == null
-                        ? 0
-                        : linkToHost.OfPoint(bbox.Min).Z;
-
-                    plan.CeilingHeightM =
-                        SPRINKLERLAYOUT.FeetToMetres(ceilingZ - floorZ);
-
-                    plan.CeilingZ = ceilingZ;
-                    plan.Shape = SPRINKLERLAYOUT.ExtractShape(room, linkToHost);
-
-                    // Re-extract with the nearby walls as obstacles, so a
-                    // head can never end up inside one - only walls that
-                    // stand in this room's storey (SPRINKLERLAYOUT.
-                    // StandsInRoom), not the floors above and below
-                    List<List<UV>> nearby = WallsNear(
-                        walls, plan.Shape, bbox != null, floorZ, ceilingZ);
-
-                    plan.WallObstacles = nearby.Count;
-
-                    plan.Shape = SPRINKLERLAYOUT.ExtractShape(
-                        room,
-                        linkToHost,
-                        nearby);
-
-                    if (bbox != null)
-                    {
-                        XYZ a = linkToHost.OfPoint(bbox.Min);
-                        XYZ b = linkToHost.OfPoint(bbox.Max);
-
-                        plan.BoxMin = new XYZ(
-                            Math.Min(a.X, b.X),
-                            Math.Min(a.Y, b.Y),
-                            Math.Min(a.Z, b.Z));
-
-                        plan.BoxMax = new XYZ(
-                            Math.Max(a.X, b.X),
-                            Math.Max(a.Y, b.Y),
-                            Math.Max(a.Z, b.Z));
-                    }
-
-                    Calculate(plan);
-
-                    plans.Add(plan);
+                    read = CollectWalls(p.Doc, p.ToHost);
+                    wallsOf[p.Id] = read;
                 }
+
+                return read;
+            };
+
+            foreach (SPRINKLERROOMS.Listed listed in found.Rooms)
+            {
+                SPRINKLERROOMS.Found r = listed.Room;
+                Room room = r.Room;
+                Transform linkToHost = r.Where.ToHost;
+
+                bool recognised;
+
+                SPRINKLERRULES.Hazard hazard =
+                    SPRINKLERRULES.Guess(r.Name, out recognised);
+
+                // Height is only used to sit the sprinklers at the
+                // ceiling; the layout itself is a plan problem. CLEAR
+                // HEIGHT = the ceiling's underside less the FINISHED floor
+                // (SPRINKLERID); no ceiling - the fallback over that floor.
+                bool fromCeiling = !double.IsNaN(listed.CeilingZ);
+
+                double ceilingZ = fromCeiling
+                    ? listed.CeilingZ
+                    : listed.FinishedFloor + SPRINKLERLAYOUT.MetresToFeet(fallbackCeilingM);
+
+                var plan = new RoomPlan
+                {
+                    LevelName = listed.LevelName,
+                    RoomName = r.Name,
+                    RoomNumber = r.Number,
+                    AreaM2 = r.AreaM2,
+                    Hazard = hazard,
+                    HazardRecognised = recognised,
+                    Key = r.Key,
+                    Points = new List<XYZ>(),
+                    Note = string.Empty,
+                    CeilingFound = fromCeiling,
+                    CeilingZ = ceilingZ,
+                    CeilingHeightM = SPRINKLERLAYOUT.FeetToMetres(ceilingZ - listed.FinishedFloor),
+                    CeilingFrom = listed.CeilingFrom,
+                    FloorFrom = listed.FloorFrom,
+                    CeilingLinkId = listed.CeilingLinkId,
+                    Interior = r.Where.Interior,
+                    Inside = r.Container == null ? string.Empty : r.Container.Says,
+                    GroupNumber = r.Container == null ? r.Number : r.Container.Number,
+                    StartUnchecked = listed.StartUnchecked,
+                    IdCover = listed.IdCover
+                };
+
+                BoundingBoxXYZ bbox = room.get_BoundingBox(null);
+
+                double floorZ = r.Floor;
+
+                plan.Shape = SPRINKLERLAYOUT.ExtractShape(room, linkToHost);
+
+                // Re-extract with the nearby walls as obstacles, so a
+                // head can never end up inside one - only walls that
+                // stand in this room's storey (SPRINKLERLAYOUT.
+                // StandsInRoom), not the floors above and below. An ID
+                // room's walls are its own model's AND the ARCH model's
+                // it stands in.
+                List<WallRect> candidates = r.Container == null
+                    ? walls(r.Where)
+                    : walls(r.Where).Concat(walls(r.Container.Where)).ToList();
+
+                List<List<UV>> nearby = WallsNear(
+                    candidates, plan.Shape, bbox != null, floorZ, ceilingZ);
+
+                plan.WallObstacles = nearby.Count;
+
+                plan.Shape = SPRINKLERLAYOUT.ExtractShape(
+                    room,
+                    linkToHost,
+                    nearby);
+
+                if (bbox != null)
+                {
+                    XYZ a = linkToHost.OfPoint(bbox.Min);
+                    XYZ b = linkToHost.OfPoint(bbox.Max);
+
+                    plan.BoxMin = new XYZ(
+                        Math.Min(a.X, b.X),
+                        Math.Min(a.Y, b.Y),
+                        Math.Min(a.Z, b.Z));
+
+                    plan.BoxMax = new XYZ(
+                        Math.Max(a.X, b.X),
+                        Math.Max(a.Y, b.Y),
+                        Math.Max(a.Z, b.Z));
+                }
+
+                Calculate(plan);
+
+                plans.Add(plan);
             }
 
+            // By floor, then an ARCH room with the ID rooms inside it
+            // (the ARCH room first), then by number
             plans = plans
                 .OrderBy(p => p.LevelName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(p => p.GroupNumber, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(p => p.Interior)
                 .ThenBy(p => p.RoomNumber, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
@@ -305,6 +310,9 @@ namespace ATKINSMEC
 
             if (!plan.CeilingFound)
                 notes.Add("no ceiling found");
+
+            if (!double.IsNaN(plan.IdCover))
+                notes.Add("ID rooms cover " + Math.Round(plan.IdCover * 100) + "% of it");
 
             plan.Note = string.Join("; ", notes);
         }
@@ -522,103 +530,6 @@ namespace ATKINSMEC
         }
 
         // ==================================================
-        // Ceilings
-        // ==================================================
-
-        private static List<CeilingBox> CollectCeilings(
-            Document linkDoc,
-            Transform linkToHost)
-        {
-            var result = new List<CeilingBox>();
-
-            var ceilings =
-                new FilteredElementCollector(linkDoc)
-                .OfCategory(BuiltInCategory.OST_Ceilings)
-                .WhereElementIsNotElementType();
-
-            foreach (Element ceiling in ceilings)
-            {
-                BoundingBoxXYZ bbox = ceiling.get_BoundingBox(null);
-
-                if (bbox == null)
-                    continue;
-
-                XYZ min = linkToHost.OfPoint(bbox.Min);
-                XYZ max = linkToHost.OfPoint(bbox.Max);
-
-                result.Add(new CeilingBox
-                {
-                    MinX = Math.Min(min.X, max.X),
-                    MaxX = Math.Max(min.X, max.X),
-                    MinY = Math.Min(min.Y, max.Y),
-                    MaxY = Math.Max(min.Y, max.Y),
-                    UnderZ = Math.Min(min.Z, max.Z)
-                });
-            }
-
-            return result;
-        }
-
-        private static double CeilingElevation(
-            Room room,
-            Transform linkToHost,
-            List<CeilingBox> ceilings,
-            double fallbackCeilingM,
-            out bool fromCeiling)
-        {
-            fromCeiling = false;
-
-            BoundingBoxXYZ bbox = room.get_BoundingBox(null);
-
-            if (bbox == null)
-                return 0;
-
-            XYZ min = linkToHost.OfPoint(bbox.Min);
-            XYZ max = linkToHost.OfPoint(bbox.Max);
-
-            double floorZ = Math.Min(min.Z, max.Z);
-            double topZ = Math.Max(min.Z, max.Z);
-
-            XYZ point;
-
-            LocationPoint location = room.Location as LocationPoint;
-
-            point = location != null
-                ? linkToHost.OfPoint(location.Point)
-                : new XYZ((min.X + max.X) / 2, (min.Y + max.Y) / 2, floorZ);
-
-            const double tolerance = 0.5;
-
-            double lowest = double.MaxValue;
-
-            foreach (CeilingBox ceiling in ceilings)
-            {
-                if (point.X < ceiling.MinX - 0.1 ||
-                    point.X > ceiling.MaxX + 0.1 ||
-                    point.Y < ceiling.MinY - 0.1 ||
-                    point.Y > ceiling.MaxY + 0.1)
-                    continue;
-
-                if (ceiling.UnderZ <= floorZ + tolerance)
-                    continue;
-
-                if (ceiling.UnderZ > topZ + tolerance)
-                    continue;
-
-                if (ceiling.UnderZ < lowest)
-                    lowest = ceiling.UnderZ;
-            }
-
-            if (lowest < double.MaxValue)
-            {
-                fromCeiling = true;
-                return lowest;
-            }
-
-            return floorZ + SPRINKLERLAYOUT.MetresToFeet(fallbackCeilingM);
-        }
-
-        // ==================================================
         // Placing
         // ==================================================
 
@@ -660,8 +571,15 @@ namespace ATKINSMEC
                 .OrderBy(l => l.Value)
                 .ToList();
 
+            // The ticked links, and the placements the rooms' ceilings were
+            // found in - an ID model's, ticked or not (SPRINKLERROOMS)
+            List<long> faceLinks = (linkIds ?? Enumerable.Empty<long>())
+                .Concat(plans.Select(p => p.CeilingLinkId).Where(id => id != 0))
+                .Distinct()
+                .ToList();
+
             List<CeilingFace> faces = wantHost
-                ? CollectCeilingFaces(hostDoc, linkIds)
+                ? CollectCeilingFaces(hostDoc, faceLinks)
                 : new List<CeilingFace>();
 
             if (wantHost && faces.Count == 0)

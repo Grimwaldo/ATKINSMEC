@@ -52,6 +52,10 @@ namespace ATKINSMEC
             // 2026-12-15); a file on this PC, not the model
             _rules = SPRINKLERUNCHECK.Load();
 
+            // The words naming the interior (ID) models, AUTOVENT's
+            // "IND, ID" by default; a file on this PC
+            _interiorKeyword = SPRINKLERID.LoadKeyword();
+
             // What the window says about each family, read now - the
             // family list and the Place confirmation used to ask the
             // FamilySymbol from their own handlers
@@ -88,6 +92,9 @@ namespace ATKINSMEC
         // The rules that list a room unchecked (Uncheck rules...)
         private List<SPRINKLERUNCHECK.Rule> _rules;
 
+        // The interior (ID) models' keyword (txtInterior); blank = none
+        private string _interiorKeyword;
+
         // EACH LINK'S ROOM LEVELS, read once through the external event
         // (SPRINKLEREVENT.ReadLevels) - never from the window's own
         // handlers, which are outside any API context. Keyed by placement;
@@ -121,9 +128,13 @@ namespace ATKINSMEC
         // Called back from the external event
         // ==================================================
 
-        public void ReportRooms(List<SPRINKLERPLAN.RoomPlan> plans)
+        public void ReportRooms(
+            List<SPRINKLERPLAN.RoomPlan> plans,
+            SPRINKLERROOMS.Result found)
         {
             _plans = plans ?? new List<SPRINKLERPLAN.RoomPlan>();
+
+            ShowFound(found);
 
             FillGrid();
 
@@ -177,6 +188,10 @@ namespace ATKINSMEC
         {
             foreach (SPRINKLERUNCHECK.LinkModel model in _models)
                 clbLinks.Items.Add(model);
+
+            // Raises TextChanged, which shows the ID models found
+            txtInterior.Text = _interiorKeyword;
+            ShowInterior();
 
             foreach (SPRINKLERRULES.HazardRule rule in SPRINKLERRULES.Rules)
             {
@@ -493,8 +508,79 @@ namespace ATKINSMEC
             _handler.LinkIds = ids;
             _handler.Levels = levels;
             _handler.FallbackCeilingM = FallbackCeiling();
+            _handler.InteriorKeyword = _interiorKeyword;
+
+            SPRINKLERID.SaveKeyword(_interiorKeyword);
 
             _event.Raise();
+        }
+
+        // ==================================================
+        // Interior (ID) models
+        // ==================================================
+
+        private void txtInterior_TextChanged(object sender, EventArgs e)
+        {
+            _interiorKeyword = txtInterior.Text.Trim();
+            ShowInterior();
+        }
+
+        private void txtInterior_Leave(object sender, EventArgs e)
+        {
+            SPRINKLERID.SaveKeyword(_interiorKeyword);
+        }
+
+        // Which linked models the keyword names as interior (ID) models
+        private void ShowInterior()
+        {
+            lblInterior.ForeColor = System.Drawing.SystemColors.ControlText;
+
+            if (SPRINKLERID.Off(_interiorKeyword))
+            {
+                lblInterior.Text = "None - rooms listed as each model has them.";
+                return;
+            }
+
+            List<string> named = _models
+                .Where(m => SPRINKLERID.IsInterior(m.Name, _interiorKeyword))
+                .Select(m => m.Name)
+                .ToList();
+
+            lblInterior.Text = named.Count == 0
+                ? "No linked model is named so."
+                : "ID: " + string.Join(", ", named) +
+                  " - their rooms replace the ARCH rooms they stand in.";
+        }
+
+        // After a listing: what the ID rooms did (the details are in
+        // ATKINSMEC_sprinklers_log.txt)
+        private void ShowFound(SPRINKLERROOMS.Result found)
+        {
+            if (found == null || found.InteriorModels.Count == 0)
+            {
+                ShowInterior();
+                return;
+            }
+
+            var parts = new List<string>
+            {
+                found.Paired + " ID room(s) in ARCH rooms",
+                found.Replaced + " ARCH room(s) replaced"
+            };
+
+            if (found.PartlyCovered > 0)
+                parts.Add(found.PartlyCovered + " partly covered, kept unchecked");
+
+            if (found.Outside > 0)
+                parts.Add(found.Outside + " ID room(s) in no ARCH room");
+
+            if (found.OtherStorey > 0)
+                parts.Add(found.OtherStorey + " in an ARCH room on another floor only");
+
+            lblInterior.Text =
+                "ID: " + string.Join(", ", found.InteriorModels) + Environment.NewLine +
+                string.Join("; ", parts) + ". Details: " +
+                SPRINKLERROOMS.LogName;
         }
 
         // Brings the chosen room into view in Revit
@@ -581,8 +667,10 @@ namespace ATKINSMEC
             {
                 SPRINKLERUNCHECK.Rule ruled = RuleOf(plan);
 
+                // A new listing also leaves unchecked an ARCH room its ID
+                // rooms cover only partly (SPRINKLERID.Covered)
                 bool use = keepChecked == null
-                    ? ruled == null
+                    ? ruled == null && !plan.StartUnchecked
                     : keepChecked.Contains(plan.Key);
 
                 int row = dgvRooms.Rows.Add(
@@ -590,6 +678,7 @@ namespace ATKINSMEC
                     plan.LevelName,
                     plan.RoomNumber,
                     plan.RoomName,
+                    plan.Inside,
                     plan.AreaM2.ToString("N1"),
                     plan.FreeAreaM2.ToString("N1"),
                     SPRINKLERRULES.RuleFor(plan.Hazard).Name,
@@ -603,6 +692,8 @@ namespace ATKINSMEC
                 dgvRooms.Rows[row].Tag = plan;
 
                 dgvRooms.Rows[row].Cells[Col("colNote")].ToolTipText = NoteTip(plan.Note);
+
+                dgvRooms.Rows[row].Cells[Col("colCeiling")].ToolTipText = HeightTip(plan);
 
                 ShowRule(dgvRooms.Rows[row], ruled);
 
@@ -676,13 +767,31 @@ namespace ATKINSMEC
                     : part.Contains("dropped")
                         ? "its cell had no clear spot left for it"
                     : part == "no ceiling found"
-                        ? "no ceiling over this room in the linked model - heads go at the fallback height below"
+                        ? "no ceiling over this room's point in the ID or ARCH model - heads go at the fallback height below"
+                    : part.StartsWith("ID rooms cover")
+                        ? "the ID rooms inside it leave part of it out, so it is listed too, unchecked - check it if that part needs heads"
                     : null;
 
                 lines.Add(why == null ? part : part + " - " + why);
             }
 
             return string.Join(Environment.NewLine, lines);
+        }
+
+        // Where the clear height came from: floor finish to ceiling
+        private static string HeightTip(SPRINKLERPLAN.RoomPlan plan)
+        {
+            string floor =
+                plan.FloorFrom == "ID floor" ? "From the top of the ID model's floor finish"
+                : plan.FloorFrom == "ARCH floor" ? "From the top of the ARCH model's floor finish"
+                : "From the room's floor (no floor finish found)";
+
+            string ceiling =
+                plan.CeilingFrom == "ID ceiling" ? "to the underside of the ID model's ceiling."
+                : plan.CeilingFrom == "ARCH ceiling" ? "to the underside of the ARCH model's ceiling."
+                : "- no ceiling found, the fallback height.";
+
+            return floor + " " + ceiling;
         }
 
         private void UpdateTotals()

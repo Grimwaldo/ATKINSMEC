@@ -1,5 +1,41 @@
 # Work plan — state and next steps
 
+## SPRINKLERS: ID rooms inside ARCH rooms; clear height floor finish to ceiling - 2026-12-15
+
+User: "use the redundant room method that was used in the autovent to
+link the ID rooms that are found inside the ARCH rooms, from the ceiling
+inside ID room or the arch room the addin should determine the clear
+height from the finishing floor to the ceiling". Discussed first (the
+user's standing rule); the user said yes to four points:
+
+1. ID rooms cover less than 95 % of an ARCH room -> the ARCH room stays
+   listed, UNCHECKED, note "ID rooms cover N% of it".
+2. An ID room inside no ARCH room is listed only when its model is ticked.
+3. Finished floor = the top of the floor finish under the room (ID model
+   first, then ARCH) within 300 mm of the room's floor (an ID room in an
+   ARCH room: the higher of the two room floors); none = that floor.
+4. Ceiling = the ceiling's real UNDERSIDE at the room's point (faces, not
+   the box), ID model first, then ARCH; the lowest one over the floor.
+   A bulkhead under the point gives the whole room its height (one
+   height a room, for now).
+
+- "Interior (ID) models:" box in the source group (default `IND, ID`,
+  AUTOVENT's rule, saved on this PC in `sprinkler_settings.txt`; blank =
+  off). Interior models are searched WHETHER TICKED OR NOT while an ARCH
+  model is ticked. Pairing = AUTOVENT's points + same-storey rule.
+- Grid: "In ARCH room" column; "Clear m" (tooltip: where floor and
+  ceiling came from). Rows: by floor, an ARCH room then its ID rooms.
+- `ATKINSMEC_sprinklers_log.txt` on every listing: pairs, rooms left
+  out and why, every room's floor and ceiling.
+- `sprinklerruletest` covers SPRINKLERID (6 mutations caught); built
+  2022 / 2025 / 2027 + AutoVent edition. **Never run in Revit**: the face
+  reading (`SPRINKLERROOMS.ReadFaces`), the pairing on a real ID model and
+  the ceiling hosting on an ID ceiling are untried. Risk carried over from
+  before: a ceiling above the room's top (+150 mm) is ignored - a room
+  left at Revit's default 2438 mm height under a 2.7 m ceiling reads "no
+  ceiling found". To try: tick the ARCH model, List rooms - ID rooms show
+  under their ARCH room; read the log.
+
 ## SPRINKLERS: electrical / IDF rooms unchecked by rules; links by model - 2026-12-15
 
 User: "for the sprinklers addin, make a rule window like the autovent to

@@ -9,7 +9,10 @@ using System.Linq;
 // automatically from the list"), and the linked MODELS listed rather than
 // their placements ("also make it list the links models itself not the
 // link instances"). SPRINKLERUNCHECK is Revit-free; the window itself
-// (SPRINKLERUNCHECKDIALOG, WPF) is not run here.
+// (SPRINKLERUNCHECKDIALOG, WPF) is not run here. Then SPRINKLERID: the ID
+// rooms inside ARCH rooms and the clear height from the floor finish to
+// the ceiling's underside ("use the redundant room method that was used in
+// the autovent ..."); the Revit side (SPRINKLERROOMS) is not run here.
 internal static class Program
 {
     private static int _failed;
@@ -185,9 +188,201 @@ internal static class Program
 
         Check("no links: no models", SPRINKLERUNCHECK.Models(null).Count == 0);
 
+        IdTests();
+
         Console.WriteLine();
         Console.WriteLine(_failed == 0 ? "All checks passed." : _failed + " check(s) FAILED.");
 
         return _failed == 0 ? 0 : 1;
+    }
+
+    // ==================================================
+    // SPRINKLERID - ID rooms inside ARCH rooms, the clear height
+    // ==================================================
+
+    private static double Mm(double mm)
+    {
+        return mm / 304.8;
+    }
+
+    private static bool Near(double a, double b)
+    {
+        return Math.Abs(a - b) < 1e-6;
+    }
+
+    private static SPRINKLERID.Surface Flat(double z, params double[][] loops)
+    {
+        var s = new SPRINKLERID.Surface { OZ = z, NZ = 1 };
+
+        foreach (double[] loop in loops)
+        {
+            var points = new List<double[]>();
+
+            for (int i = 0; i + 1 < loop.Length; i += 2)
+                points.Add(new[] { loop[i], loop[i + 1] });
+
+            s.Add(points);
+        }
+
+        return s;
+    }
+
+    private static void IdTests()
+    {
+        Console.WriteLine();
+        Console.WriteLine("SPRINKLERID");
+
+        // ---- which models are interior: AUTOVENT's keyword rule
+        string kw = SPRINKLERID.DefaultKeyword;
+
+        Check("\"IND, ID\": IND-001220 and SID-3DM-ID-001220 are interior models",
+            SPRINKLERID.IsInterior("IND-001220 : TIER 35", kw) &&
+            SPRINKLERID.IsInterior("SID-3DM-ID-001220.rvt", kw));
+
+        Check("... never ARC-GRID or INDOOR (a short word must BE a word, a long one start one)",
+            !SPRINKLERID.IsInterior("ARC-GRID-000020", kw) &&
+            !SPRINKLERID.IsInterior("ARC-SIDE-000020", kw) &&
+            !SPRINKLERID.IsInterior("ARC-000020", kw));
+
+        Check("a blank keyword (or only commas): no interior models at all",
+            !SPRINKLERID.IsInterior("IND-001220", "") &&
+            !SPRINKLERID.IsInterior("IND-001220", " , ; ") &&
+            !SPRINKLERID.IsInterior("IND-001220", null) &&
+            SPRINKLERID.Off(" , ") && !SPRINKLERID.Off("ID"));
+
+        // ---- how much of an ARCH room its ID rooms cover
+        double cover = SPRINKLERID.Cover(100, new double[] { 40, 30, 20 });
+
+        Check("90 of 100 m2 covered: 90 %, partly covered - the ARCH room stays, unchecked",
+            Near(cover, 0.9) && SPRINKLERID.PartlyCovered(cover));
+
+        Check("96 of 100 m2: covered - the ID rooms replace it",
+            !SPRINKLERID.PartlyCovered(SPRINKLERID.Cover(100, new double[] { 60, 36 })));
+
+        Check("95 % exactly is covered; 94.9 % is not",
+            !SPRINKLERID.PartlyCovered(SPRINKLERID.Cover(100, new double[] { 95 })) &&
+            SPRINKLERID.PartlyCovered(SPRINKLERID.Cover(100, new double[] { 94.9 })));
+
+        Check("ID rooms over the ARCH room's area: 100 %, never more; an ARCH room of no area: covered",
+            Near(SPRINKLERID.Cover(50, new double[] { 30, 30 }), 1) &&
+            Near(SPRINKLERID.Cover(0, new double[] { 5 }), 1));
+
+        // ---- the finished floor
+        double slab = 100;
+
+        Check("base floor: an ID room's own, or the ARCH room's if HIGHER",
+            Near(SPRINKLERID.BaseFloor(slab, slab + Mm(50)), slab + Mm(50)) &&
+            Near(SPRINKLERID.BaseFloor(slab + Mm(50), slab), slab + Mm(50)) &&
+            Near(SPRINKLERID.BaseFloor(slab, null), slab));
+
+        string from;
+
+        double ffl = SPRINKLERID.FinishedFloor(
+            slab,
+            new[] { slab + Mm(75), slab - Mm(250) },
+            new[] { slab + Mm(120) },
+            out from);
+
+        Check("the ID model's floor finish first - the highest top within 300 mm (75 mm)",
+            Near(ffl, slab + Mm(75)) && from == "ID floor");
+
+        ffl = SPRINKLERID.FinishedFloor(slab, new[] { slab + Mm(400) }, new[] { slab + Mm(120), slab }, out from);
+
+        Check("an ID top 400 mm up is not this floor's; the ARCH model's finish then (120 mm)",
+            Near(ffl, slab + Mm(120)) && from == "ARCH floor");
+
+        ffl = SPRINKLERID.FinishedFloor(slab, new double[0], new[] { slab + 13 }, out from);
+
+        Check("no finish under the room: the room's floor",
+            Near(ffl, slab) && from == "room floor");
+
+        // ---- the ceiling
+        double floor = slab + Mm(75);
+        double top = slab + Mm(3500);
+
+        double ceiling = SPRINKLERID.Ceiling(
+            floor, top,
+            new[] { floor + Mm(2700), floor + Mm(2400) },
+            new[] { floor + Mm(2200) },
+            out from);
+
+        Check("the ID model's ceiling first, its LOWEST underside (2.40 m clear, the ARCH 2.20 m not looked at)",
+            Near(ceiling - floor, Mm(2400)) && from == "ID ceiling");
+
+        ceiling = SPRINKLERID.Ceiling(
+            floor, top,
+            new[] { floor + Mm(100), top + Mm(3000) },
+            new[] { floor + Mm(2600) },
+            out from);
+
+        Check("an ID ceiling under the floor finish's tolerance or over the room is not its: the ARCH one",
+            Near(ceiling - floor, Mm(2600)) && from == "ARCH ceiling");
+
+        ceiling = SPRINKLERID.Ceiling(floor, top, null, new double[0], out from);
+
+        Check("none: NaN (the fallback height)", double.IsNaN(ceiling) && from == "");
+
+        // ---- a ceiling's underside AT the room's point, not its box
+        // An L: 10 x 4 along the bottom, 4 x 10 up the left
+        SPRINKLERID.Surface ell = Flat(9,
+            new double[] { 0, 0, 10, 0, 10, 4, 4, 4, 4, 10, 0, 10 });
+
+        Check("an L-shaped ceiling covers its arms, not the corner its box takes in",
+            ell.Covers(8, 2) && ell.Covers(2, 8) && !ell.Covers(8, 8));
+
+        // A ceiling with an opening: 10 x 10, a 4 x 4 hole in the middle
+        SPRINKLERID.Surface holed = Flat(9,
+            new double[] { 0, 0, 10, 0, 10, 10, 0, 10 },
+            new double[] { 3, 3, 7, 3, 7, 7, 3, 7 });
+
+        Check("a ceiling with a hole: not over the hole",
+            holed.Covers(1, 1) && !holed.Covers(5, 5));
+
+        Check("outside the outline: not covered",
+            !holed.Covers(11, 5) && !holed.Covers(-1, -1));
+
+        // A sloped underside: 9 ft at x = 0, rising 1 in 10 along x
+        // (normal (-0.1, 0, 1) un-normalised is fine for the plane)
+        var sloped = Flat(9, new double[] { 0, 0, 10, 0, 10, 10, 0, 10 });
+        sloped.NX = -0.1;
+        sloped.NY = 0;
+        sloped.NZ = 1;
+
+        Check("a sloped ceiling: its height where the room is (9.5 ft at x = 5)",
+            Near(sloped.ZAt(5, 3), 9.5) && Near(sloped.ZAt(0, 3), 9));
+
+        var box = new SPRINKLERID.Surface { BoxOnly = true, OZ = 8, MinX = 0, MinY = 0, MaxX = 10, MaxY = 10 };
+
+        Check("a ceiling read only as a box: covers its box (grown 30 mm), its bottom",
+            box.Covers(10.05, 5) && !box.Covers(10.2, 5) && Near(box.ZAt(3, 3), 8));
+
+        List<double> heights = SPRINKLERID.HeightsAt(new[] { ell, holed, sloped }, 8, 2);
+
+        Check("HeightsAt: every surface over the point, each at its own height",
+            heights.Count == 3 && heights.Contains(9) && heights.Any(h => Near(h, 9.8)));
+
+        Check("HeightsAt: in the L's corner AND the hole, only the slope; in the corner alone, the holed one",
+            SPRINKLERID.HeightsAt(new[] { ell, holed, sloped }, 5, 5).Count == 1 &&
+            SPRINKLERID.HeightsAt(new[] { ell, holed }, 5, 5).Count == 0 &&
+            SPRINKLERID.HeightsAt(new[] { ell, holed }, 8, 8).Count == 1);
+
+        // ---- the keyword, kept on this PC
+        string dir = Path.Combine(Path.GetTempPath(), "sprinklerruletest-id-" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(dir, "ATKINSMEC", "sprinkler_settings.txt");
+
+        try
+        {
+            Check("no file: \"IND, ID\"", SPRINKLERID.LoadKeyword(path) == "IND, ID");
+
+            Check("saved and read back", SPRINKLERID.SaveKeyword(" IND, FFE ", path) &&
+                                         SPRINKLERID.LoadKeyword(path) == "IND, FFE");
+
+            Check("a blank keyword is kept - switched off, not the default again",
+                SPRINKLERID.SaveKeyword("", path) && SPRINKLERID.LoadKeyword(path) == "");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
     }
 }
