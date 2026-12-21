@@ -834,9 +834,26 @@ namespace ATKINSMEC
                 return;
             }
 
+            var moved = new List<string>();
+
+            string why = Join(doc, joint, onto, pending.Carry, moved);
+
+            if (why == null)
+                outcome.Notes.AddRange(moved);
+            else
+                Open(outcome, joint, why);
+        }
+
+        // One joint back on, in its own transaction - step 5 for one
+        // joint, also used for the pipe accessories (EQUIPPIPECHANGE).
+        // Null when it is joined, else why it was left open; what was
+        // moved to reach it goes in `moved`.
+        public static string Join(
+            Document doc, EQUIPJOINT joint, int onto, bool carryFirst, List<string> moved)
+        {
             string refused = null;
 
-            foreach (bool carry in pending.Carry ? new[] { true, false } : new[] { false })
+            foreach (bool carry in carryFirst ? new[] { true, false } : new[] { false })
             {
                 var notes = new List<string>();
 
@@ -869,11 +886,9 @@ namespace ATKINSMEC
                     {
                         transaction.RollBack();
 
-                        Open(outcome, joint, why + (refused == null
+                        return why + (refused == null
                             ? string.Empty
-                            : " (Revit refused carrying it over: " + refused + ")"));
-
-                        return;
+                            : " (Revit refused carrying it over: " + refused + ")");
                     }
 
                     TransactionStatus status;
@@ -890,11 +905,11 @@ namespace ATKINSMEC
                     }
 
                     if (status == TransactionStatus.Committed &&
-                        Joined(doc, outcome.Id, onto))
+                        Joined(doc, joint.OwnerId, onto))
                     {
-                        outcome.Notes.AddRange(notes);
+                        moved.AddRange(notes);
 
-                        return;
+                        return null;
                     }
 
                     if (transaction.HasStarted() && !transaction.HasEnded())
@@ -910,7 +925,7 @@ namespace ATKINSMEC
                 }
             }
 
-            Open(outcome, joint, "Revit refused joining it (" + refused + ")");
+            return "Revit refused joining it (" + refused + ")";
         }
 
         private static void Open(Outcome outcome, EQUIPJOINT joint, string why)

@@ -12,6 +12,7 @@
     <Compile Include="Program.cs" />
     <Compile Include="..\..\ATKINSMEC\EquipChanger\EQUIPSTOP.cs" />
     <Compile Include="..\..\ATKINSMEC\EquipChanger\EQUIPREACH.cs" />
+    <Compile Include="..\..\ATKINSMEC\EquipChanger\EQUIPPIPEPLAN.cs" />
   </ItemGroup>
 
 </Project>

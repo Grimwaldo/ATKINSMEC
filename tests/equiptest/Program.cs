@@ -319,6 +319,479 @@ internal static class Program
         return map.TryGetValue(was, out got) && got == now;
     }
 
+    // --- pipe accessories to another size: where it spreads ---------
+    //
+    // User, 2026-12-21: "change pipe accessories from a certain size lets
+    // say 250mm to 300mm ... also change the pipe sizes connected to them
+    // and the pipe headers". A small pipe network, built by hand.
+    private sealed class Net
+    {
+        public readonly System.Collections.Generic.Dictionary<long, EQUIPPIECE> Pieces =
+            new System.Collections.Generic.Dictionary<long, EQUIPPIECE>();
+
+        public EQUIPPIECE Add(long id, EQUIPPIECE.Sort what, double mm, int ends,
+            string partType = "", EQUIPTAKE takes = EQUIPTAKE.None)
+        {
+            var piece = new EQUIPPIECE
+            {
+                Id = id,
+                What = what,
+                PartType = partType,
+                Name = what + " " + id,
+                Diameter = what == EQUIPPIECE.Sort.Pipe ? M(mm) : 0,
+                Takes = takes
+            };
+
+            for (int i = 1; i <= ends; i++)
+                piece.Ends.Add(new EQUIPPIPEEND { Id = i, Diameter = M(mm) });
+
+            Pieces[id] = piece;
+
+            return piece;
+        }
+
+        public EQUIPPIECE Pipe(long id, double mm)
+        {
+            return Add(id, EQUIPPIECE.Sort.Pipe, mm, 2);
+        }
+
+        public EQUIPPIECE Valve(long id, double mm, EQUIPTAKE takes)
+        {
+            return Add(id, EQUIPPIECE.Sort.Accessory, mm, 2, "", takes);
+        }
+
+        // A tee: ends 1 and 2 are the run (along X), 3 the branch (+Y)
+        public EQUIPPIECE Tee(long id, double run, double branch)
+        {
+            EQUIPPIECE tee = Add(id, EQUIPPIECE.Sort.Fitting, run, 3, "Tee");
+
+            tee.Ends[0].Facing = new EQUIPV(-1, 0, 0);
+            tee.Ends[1].Facing = new EQUIPV(1, 0, 0);
+            tee.Ends[2].Facing = new EQUIPV(0, 1, 0);
+            tee.Ends[2].Diameter = M(branch);
+
+            return tee;
+        }
+
+        public void Join(long a, int aEnd, long b, int bEnd)
+        {
+            EQUIPPIPEEND one = Pieces[a].End(aEnd);
+            EQUIPPIPEEND two = Pieces[b].End(bEnd);
+
+            one.OtherId = b;
+            one.OtherEnd = bEnd;
+            two.OtherId = a;
+            two.OtherEnd = aEnd;
+        }
+
+        public EQUIPPIECE Read(long id)
+        {
+            EQUIPPIECE piece;
+
+            return Pieces.TryGetValue(id, out piece) ? piece : null;
+        }
+
+        public System.Collections.Generic.List<EQUIPPIPELINE> Plan(double mm, params long[] seeds)
+        {
+            return EQUIPPIPEPLAN.Plan(seeds, Read, M(mm));
+        }
+    }
+
+    private static bool Same(System.Collections.Generic.List<long> ids, params long[] want)
+    {
+        if (ids.Count != want.Length)
+            return false;
+
+        foreach (long id in want)
+        {
+            if (!ids.Contains(id))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static EQUIPPIPESTOP StopAt(EQUIPPIPELINE line, long id)
+    {
+        return line.Stops.Find(s => s.AtId == id);
+    }
+
+    private static void PipeAccessories()
+    {
+        Console.WriteLine();
+        Console.WriteLine("Pipe accessories to another size: where it spreads");
+        Console.WriteLine();
+
+        // A pump set: pump 1 = 250 pipe 2 = valve 3 = 250 pipe 4 =
+        // elbow 5 = 250 pipe 6 = tee 7 by its BRANCH, on a 400 header
+        // (pipes 8 and 9)
+        {
+            var n = new Net();
+
+            n.Add(1, EQUIPPIECE.Sort.Equipment, 250, 1);
+            n.Pipe(2, 250);
+            n.Valve(3, 250, EQUIPTAKE.Type);
+            n.Pipe(4, 250);
+            n.Add(5, EQUIPPIECE.Sort.Fitting, 250, 2, "Elbow");
+            n.Pipe(6, 250);
+            n.Tee(7, 400, 250);
+            n.Pipe(8, 400);
+            n.Pipe(9, 400);
+
+            n.Join(1, 1, 2, 1);
+            n.Join(2, 2, 3, 1);
+            n.Join(3, 2, 4, 1);
+            n.Join(4, 2, 5, 1);
+            n.Join(5, 2, 6, 1);
+            n.Join(6, 2, 7, 3);
+            n.Join(7, 1, 8, 2);
+            n.Join(7, 2, 9, 1);
+
+            var lines = n.Plan(300, 3);
+            EQUIPPIPELINE line = lines[0];
+
+            Check("one valve, one line", lines.Count == 1 && !line.Refused);
+            Check("the pipes either side of the valve, up to the pump and the tee, " +
+                  "take the size", Same(line.Pipes, 2, 4, 6));
+            Check("the elbow follows, and the tee is driven on its branch",
+                Same(line.Fittings, 5, 7));
+            Check("the valve itself changes", Same(line.Accessories, 3));
+            Check("it stops at the pump, and a reducer goes in there",
+                StopAt(line, 1) != null &&
+                StopAt(line, 1).Kind == EQUIPPIPESTOPKIND.Equipment &&
+                StopAt(line, 1).NeedsReducer);
+            Check("a 400 header is bigger than 300: kept, the tee adapts",
+                StopAt(line, 7) != null &&
+                StopAt(line, 7).Kind == EQUIPPIPESTOPKIND.HeaderKept &&
+                StopAt(line, 7).Driven && !StopAt(line, 7).NeedsReducer);
+            Check("...and the header pipes are not touched",
+                !line.Pipes.Contains(8) && !line.Pipes.Contains(9));
+        }
+
+        // CASE (b): the same pump set into a 250 header - smaller than the
+        // new 300, so the header goes up along its length: pipe 8 to a
+        // cap 10, pipe 9 to a reducer 11 (250 x 200) and a 200 pipe 12
+        {
+            var n = new Net();
+
+            n.Valve(3, 250, EQUIPTAKE.Type);
+            n.Pipe(6, 250);
+            n.Tee(7, 250, 250);
+            n.Pipe(8, 250);
+            n.Pipe(9, 250);
+            n.Add(10, EQUIPPIECE.Sort.Fitting, 250, 1, "Cap");
+            n.Add(11, EQUIPPIECE.Sort.Fitting, 250, 2, "Transition");
+            n.Pieces[11].Ends[1].Diameter = M(200);
+            n.Pipe(12, 200);
+
+            n.Join(3, 2, 6, 1);
+            n.Join(6, 2, 7, 3);
+            n.Join(7, 1, 8, 2);
+            n.Join(8, 1, 10, 1);
+            n.Join(7, 2, 9, 1);
+            n.Join(9, 2, 11, 1);
+            n.Join(11, 2, 12, 1);
+
+            EQUIPPIPELINE line = n.Plan(300, 3)[0];
+
+            Check("in from a branch onto a SMALLER header: the header goes up " +
+                  "both ways", Same(line.Pipes, 6, 8, 9));
+            Check("...its cap follows and the tee changes",
+                line.Fittings.Contains(10) && line.Fittings.Contains(7));
+            Check("...as far as its reducer, which is driven on this side",
+                StopAt(line, 11) != null &&
+                StopAt(line, 11).Kind == EQUIPPIPESTOPKIND.Reducer &&
+                StopAt(line, 11).Driven && line.Fittings.Contains(11));
+            Check("...and nothing past the reducer", !line.Pipes.Contains(12));
+            Check("...and it says the header went up",
+                line.Notes.Exists(t => t.Contains("header was smaller")));
+        }
+
+        // CASE (a): the valve ON the header. Reducer 1 = header pipe 2 =
+        // tee 3 (branch pipe 4, 100) = pipe 5 = valve 6 = pipe 7 = tee 8
+        // (branch pipe 9) = pipe 10 = cap 11
+        {
+            var n = new Net();
+
+            n.Add(1, EQUIPPIECE.Sort.Fitting, 250, 2, "Transition");
+            n.Pieces[1].Ends[0].Diameter = M(350);
+            n.Pipe(2, 250);
+            n.Tee(3, 250, 100);
+            n.Pipe(4, 100);
+            n.Pipe(5, 250);
+            n.Valve(6, 250, EQUIPTAKE.Type);
+            n.Pipe(7, 250);
+            n.Tee(8, 250, 250);
+            n.Pipe(9, 250);
+            n.Pipe(10, 250);
+            n.Add(11, EQUIPPIECE.Sort.Fitting, 250, 1, "Cap");
+
+            n.Join(1, 2, 2, 1);
+            n.Join(2, 2, 3, 1);
+            n.Join(3, 3, 4, 1);
+            n.Join(3, 2, 5, 1);
+            n.Join(5, 2, 6, 1);
+            n.Join(6, 2, 7, 1);
+            n.Join(7, 2, 8, 1);
+            n.Join(8, 3, 9, 1);
+            n.Join(8, 2, 10, 1);
+            n.Join(10, 2, 11, 1);
+
+            EQUIPPIPELINE line = n.Plan(300, 6)[0];
+
+            Check("along a header: straight on through both tees",
+                Same(line.Pipes, 2, 5, 7, 10));
+            Check("...the branches keep their size, even an equal one",
+                !line.Pipes.Contains(4) && !line.Pipes.Contains(9));
+            Check("...the tees and the cap change, the reducer is driven",
+                Same(line.Fittings, 1, 3, 8, 11));
+            Check("...and it stops at the reducer",
+                line.Stops.Count == 1 && line.Stops[0].AtId == 1);
+        }
+
+        // Another accessory in line: a strainer with a 300 type is crossed
+        // and changes; one with none stops the line, a reducer before it
+        {
+            var n = new Net();
+
+            n.Valve(1, 250, EQUIPTAKE.Type);
+            n.Pipe(2, 250);
+            n.Valve(3, 250, EQUIPTAKE.Type);
+            n.Pipe(4, 250);
+            n.Valve(5, 250, EQUIPTAKE.Cannot);
+            n.Pipe(6, 250);
+
+            n.Join(1, 2, 2, 1);
+            n.Join(2, 2, 3, 1);
+            n.Join(3, 2, 4, 1);
+            n.Join(4, 2, 5, 1);
+            n.Join(5, 2, 6, 1);
+
+            EQUIPPIPELINE line = n.Plan(300, 1)[0];
+
+            Check("an in-line accessory with a type of that size changes too",
+                Same(line.Accessories, 1, 3));
+            Check("one with no type of that size stops it, named, with a reducer",
+                StopAt(line, 5) != null &&
+                StopAt(line, 5).Kind == EQUIPPIPESTOPKIND.Cannot &&
+                StopAt(line, 5).NeedsReducer);
+            Check("...and nothing beyond it changes",
+                Same(line.Pipes, 2, 4) && !line.Pipes.Contains(6));
+        }
+
+        // A picked accessory whose family has no type of that size: its
+        // line is refused and nothing round it changes
+        {
+            var n = new Net();
+
+            n.Valve(1, 250, EQUIPTAKE.Cannot);
+            n.Pipe(2, 250);
+            n.Join(1, 2, 2, 1);
+
+            EQUIPPIPELINE line = n.Plan(300, 1)[0];
+
+            Check("a picked accessory with no type of that size is refused",
+                line.Refused && line.Count == 0 && line.Why.Contains("300"));
+        }
+
+        // Two valves picked on one stretch (a valve set): one line. Two on
+        // separate stretches: two lines.
+        {
+            var n = new Net();
+
+            n.Valve(1, 250, EQUIPTAKE.Type);
+            n.Pipe(2, 250);
+            n.Valve(3, 250, EQUIPTAKE.Type);
+            n.Valve(4, 250, EQUIPTAKE.Type);
+            n.Pipe(5, 250);
+
+            n.Join(1, 2, 2, 1);
+            n.Join(2, 2, 3, 1);
+
+            var lines = n.Plan(300, 1, 3, 4);
+
+            Check("two valves on one stretch are one line, a third apart is its own",
+                lines.Count == 2 &&
+                Same(lines[0].Seeds, 1, 3) && Same(lines[1].Seeds, 4));
+        }
+
+        // A pipe already 300 (or bigger) is where it stops; nothing goes in
+        // between two 300s
+        {
+            var n = new Net();
+
+            n.Valve(1, 250, EQUIPTAKE.Type);
+            n.Pipe(2, 300);
+            n.Pipe(3, 350);
+            n.Valve(4, 250, EQUIPTAKE.Type);
+
+            n.Join(1, 2, 2, 1);
+            n.Join(1, 1, 3, 2);
+            n.Join(4, 1, 2, 2);
+
+            EQUIPPIPELINE line = n.Plan(300, 1)[0];
+
+            Check("a pipe already 300 stops it with no reducer",
+                StopAt(line, 2) != null &&
+                StopAt(line, 2).Kind == EQUIPPIPESTOPKIND.Bigger &&
+                !StopAt(line, 2).NeedsReducer);
+            Check("a 350 pipe stops it and needs a reducer",
+                StopAt(line, 3) != null && StopAt(line, 3).NeedsReducer);
+            Check("...and nothing beyond either is walked",
+                line.Pipes.Count == 0 && !line.Accessories.Contains(4));
+        }
+
+        // A tee met along its run whose run changes size there
+        {
+            var n = new Net();
+
+            n.Valve(1, 250, EQUIPTAKE.Type);
+            n.Pipe(2, 250);
+            n.Tee(3, 250, 100);
+            n.Pieces[3].Ends[1].Diameter = M(200);
+            n.Pipe(4, 200);
+
+            n.Join(1, 2, 2, 1);
+            n.Join(2, 2, 3, 1);
+            n.Join(3, 2, 4, 1);
+
+            EQUIPPIPELINE line = n.Plan(300, 1)[0];
+
+            Check("a tee whose run reduces is where it stops, driven",
+                StopAt(line, 3) != null &&
+                StopAt(line, 3).Kind == EQUIPPIPESTOPKIND.ReducingRun &&
+                StopAt(line, 3).Driven && !line.Pipes.Contains(4));
+        }
+
+        // A tap on a pipe (one end, not a cap), flexible pipe
+        {
+            var n = new Net();
+
+            n.Valve(1, 250, EQUIPTAKE.Type);
+            n.Pipe(2, 250);
+            n.Add(3, EQUIPPIECE.Sort.Fitting, 250, 1, "SpudAdjustable");
+            n.Add(4, EQUIPPIECE.Sort.Flex, 250, 2);
+
+            n.Join(1, 2, 2, 1);
+            n.Join(2, 2, 3, 1);
+            n.Join(1, 1, 4, 1);
+
+            EQUIPPIPELINE line = n.Plan(300, 1)[0];
+
+            Check("a tap on a pipe stops it, with a reducer",
+                StopAt(line, 3) != null &&
+                StopAt(line, 3).Kind == EQUIPPIPESTOPKIND.Tap &&
+                StopAt(line, 3).NeedsReducer && !line.Fittings.Contains(3));
+            Check("flexible pipe stops it",
+                StopAt(line, 4) != null && StopAt(line, 4).Kind == EQUIPPIPESTOPKIND.Flex);
+        }
+
+        // A cross met from one side goes straight across
+        {
+            var n = new Net();
+
+            n.Valve(1, 250, EQUIPTAKE.Type);
+            n.Pipe(2, 250);
+
+            EQUIPPIECE cross = n.Add(3, EQUIPPIECE.Sort.Fitting, 250, 4, "Cross");
+
+            cross.Ends[0].Facing = new EQUIPV(-1, 0, 0);
+            cross.Ends[1].Facing = new EQUIPV(1, 0, 0);
+            cross.Ends[2].Facing = new EQUIPV(0, 1, 0);
+            cross.Ends[3].Facing = new EQUIPV(0, -1, 0);
+
+            n.Pipe(4, 250);
+            n.Pipe(5, 250);
+            n.Pipe(6, 250);
+
+            n.Join(1, 2, 2, 1);
+            n.Join(2, 2, 3, 1);
+            n.Join(3, 2, 4, 1);
+            n.Join(3, 3, 5, 1);
+            n.Join(3, 4, 6, 1);
+
+            EQUIPPIPELINE line = n.Plan(300, 1)[0];
+
+            Check("a cross is crossed straight, its sides kept",
+                Same(line.Pipes, 2, 4));
+        }
+
+        // A loop back to the valve ends; a run longer than the limit is
+        // refused rather than resizing a main
+        {
+            var n = new Net();
+
+            n.Valve(1, 250, EQUIPTAKE.Type);
+            n.Pipe(2, 250);
+            n.Add(3, EQUIPPIECE.Sort.Fitting, 250, 2, "Elbow");
+            n.Pipe(4, 250);
+
+            n.Join(1, 2, 2, 1);
+            n.Join(2, 2, 3, 1);
+            n.Join(3, 2, 4, 1);
+            n.Join(4, 2, 1, 1);
+
+            EQUIPPIPELINE line = n.Plan(300, 1)[0];
+
+            Check("a loop back to the valve ends", !line.Refused && Same(line.Pipes, 2, 4));
+
+            var m = new Net();
+
+            m.Valve(1, 250, EQUIPTAKE.Type);
+
+            long last = 1;
+            int lastEnd = 2;
+
+            for (long id = 2; id < 2 + 2 * (EQUIPPIPEPLAN.Limit + 10); id += 2)
+            {
+                m.Pipe(id, 250);
+                m.Add(id + 1, EQUIPPIECE.Sort.Fitting, 250, 2, "Coupling");
+                m.Join(last, lastEnd, id, 1);
+                m.Join(id, 2, id + 1, 1);
+                last = id + 1;
+                lastEnd = 2;
+            }
+
+            EQUIPPIPELINE longOne = m.Plan(300, 1)[0];
+
+            Check("more than " + EQUIPPIPEPLAN.Limit + " pieces is refused",
+                longOne.Refused && longOne.Why.Contains("main"));
+        }
+
+        // Two walks that meet, asked for different sizes: refused
+        {
+            var a = new EQUIPPIPELINE { Size = M(300) };
+            var b = new EQUIPPIPELINE { Size = M(350) };
+
+            a.Pipes.Add(7);
+            b.Pipes.Add(7);
+
+            var merged = EQUIPPIPEPLAN.Merge(
+                new System.Collections.Generic.List<EQUIPPIPELINE> { a, b });
+
+            Check("two sizes asked on one stretch is refused",
+                merged.Count == 1 && merged[0].Refused && merged[0].Why.Contains("two sizes"));
+        }
+
+        // Which type of a family is the size: the one named like the type
+        // it has now, the size in the name aside
+        {
+            Check("BFV 250 PN16 -> BFV 300 PN16, not PN25",
+                EQUIPPIPEPLAN.Closest("BFV 250 PN16",
+                    new[] { "BFV 300 PN25", "BFV 300 PN16" }) == 1);
+            Check("250mm Gate Valve -> 300mm Gate Valve, not the flanged one",
+                EQUIPPIPEPLAN.Closest("250mm Gate Valve",
+                    new[] { "300mm Gate Valve - Flanged", "300mm Gate Valve" }) == 1);
+            Check("DN250 -> DN300, the only one",
+                EQUIPPIPEPLAN.Closest("DN250", new[] { "DN300" }) == 0);
+            Check("a 10\" valve -> 12\" by the same words",
+                EQUIPPIPEPLAN.Closest("Check Valve 10\" Wafer",
+                    new[] { "Check Valve 12\" Lug", "Check Valve 12\" Wafer" }) == 1);
+            Check("nothing to choose from is -1",
+                EQUIPPIPEPLAN.Closest("BFV 250", new string[0]) == -1);
+        }
+    }
+
     private static void Match()
     {
         Console.WriteLine();
@@ -710,6 +1183,7 @@ internal static class Program
 
         Reach();
         Match();
+        PipeAccessories();
 
         Console.WriteLine();
         Console.WriteLine(_failed == 0

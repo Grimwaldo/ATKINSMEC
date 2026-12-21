@@ -239,7 +239,7 @@ namespace ATKINSMEC
 
                 PushButtonData equipbuttondata = new PushButtonData("Tool9", "EQUIPMENT CHANGER", path, "ATKINSMEC.EQUIPCommand");
                 Dress(equipbuttondata, "equipchanger");
-                equipbuttondata.ToolTip = "Pick mechanical equipment or air terminals, press Finish, choose a type of their family. The ductwork on them is resized as far as the first reducer, tap-off, tee or air terminal, and the ducts and pipes are joined back up.";
+                equipbuttondata.ToolTip = "Pick mechanical equipment, air terminals or pipe accessories, press Finish, choose a type of their family. On equipment the ductwork is resized as far as the first reducer, tap-off, tee or air terminal, and the ducts and pipes are joined back up. On pipe accessories the pipes, fittings and other valves in line take the new type's size, up to a reducer, equipment or a header already that size (a smaller header goes up too) - shown before anything changes.";
                 // Available with a model open but nothing selected, so
                 // the command itself can say what to select rather than
                 // the button being mysteriously grey
