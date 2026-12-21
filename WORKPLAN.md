@@ -53,6 +53,33 @@ standing rule); the user said "go ahead" to the whole proposal:
   what Revit does to a duct/pipe when its terminal moves. To try: pick
   three sockets on one wall + a downlight, Find, read Move/Rise/Turn/Note,
   Align, Ctrl+Z.
+## SHEET QA, Grids: hide linked models' grids by closing their workset - 2026-12-21
+
+User, 2026-12-15: "for the grids addin in the sheet qa, we should
+consider an option for turning off grids in the linked models in the view
+templates". **The template route has no API**: the tick is V/G > Revit
+Links > the link > Custom > Annotation Categories > Grids, and
+`RevitLinkGraphicsSettings` (2024+, more in 2025 / 2027) carries the
+linked view, filters, view range, phase, detail level, discipline,
+object styles, nested links, colour fill and line weights - no
+categories (checked in RevitAPI.xml 2024.3.60 and 2027.2.0). Offered on a
+card: (A) find where link grids show + copy one hand-set template's Revit
+Links tab to the others (`ApplyViewTemplateParameters`, template as the
+target untried), (B) find only, (C) close the link's grid workset. **He
+chose C.** New check "Linked models' grids showing" (off until ticked),
+"Put the grids right" closes the workset (see CLAUDE.md, SHEET QA).
+gridhidetest 38 checks (3 mutations caught). Built 2022 / 2025 / 2027 in
+the cloud. **Never run in Revit.** Open, to see on a real model:
+- whether Revit keeps the closed link workset after a sync, and for
+  other people (its help pages do not say);
+- whether a closed workset's grids / levels still come back from a
+  collector (`Workset` docs: Revit "tries to not expand" them) - the
+  check treats either as hidden;
+- that `LoadFrom` with `CloseAllWorksets` + `Open(...)` really closes on
+  a cloud (ACC) link, and what a workshared host says when somebody else
+  holds the link;
+- AUTOVENT's links list and level correction on a link whose levels went
+  with the grids.
 
 ## SPRINKLERS: sidewall heads - 2026-12-15
 

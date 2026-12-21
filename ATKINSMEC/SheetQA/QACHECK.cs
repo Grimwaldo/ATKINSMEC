@@ -281,6 +281,13 @@ namespace ATKINSMEC
             Document doc, QACONTEXT context, QASETTINGS settings);
     }
 
+    // A check listed UNTICKED: an option a person turns on, rather than
+    // something every model should pass (QAGRIDHIDECHECK - most models
+    // want their linked grids)
+    public interface IQAOPTIONAL
+    {
+    }
+
     public class QACHECKS
     {
         // The registry. Add a check here and it appears in the window.
@@ -292,6 +299,7 @@ namespace ATKINSMEC
                 new QAGRIDLINKCHECK(),
                 new QAGRIDEXTENTCHECK(),
                 new QAGRIDBUBBLECHECK(),
+                new QAGRIDHIDECHECK(),
                 new QADUCTTAPCHECK(),
                 new QADUCTBRANCHCHECK(),
                 new QADUCTJOINCHECK(),

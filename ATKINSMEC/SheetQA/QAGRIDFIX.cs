@@ -26,6 +26,11 @@ namespace ATKINSMEC
             public int Skipped { get; set; }
             public List<string> Notes { get; set; } = new List<string>();
 
+            // A linked model was reloaded to hide its grids
+            // (QAGRIDHIDEFIX): Revit cleared its Undo list, so Ctrl+Z
+            // brings nothing back - this run's grid changes included
+            public bool UndoCleared { get; set; }
+
             public void Note(string text)
             {
                 if (!Notes.Contains(text))
@@ -53,6 +58,8 @@ namespace ATKINSMEC
                     bubbles.Add(finding);
                 else if (finding.FixKind == Moved)
                     moved.Add(finding);
+                else if (finding.FixKind == QAGRIDHIDEFIX.Kind)
+                    continue; // QAGRIDHIDEFIX.Hide, outside the transaction
                 else
                     result.Skipped++;
             }

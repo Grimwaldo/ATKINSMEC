@@ -999,6 +999,23 @@ cache, `Scope`); a throwing check becomes a warning row; settings via
 - **Grids**: `QAGRIDFIX` driven by `FixKind`, recomputes at fix time,
   `SetDatumExtentType(ViewSpecific)` before `SetCurveInView`, moves along
   the grid's own line, never vertically, skips pinned.
+- **Linked models' grids** (user, 2026-12-15: "an option for turning
+  off grids in the linked models in the view templates"; `QAGRIDHIDE`
+  Revit-free, test `gridhidetest`; `QAGRIDHIDECHECK`, `QAGRIDHIDEFIX`).
+  **No API unticks a link's Grids in V/G** - `RevitLinkGraphicsSettings`
+  has no categories up to 2027 - so three ways were offered; chosen
+  (2026-12-21): **close the link's workset holding the grids** (every
+  view, every placement, not per template). The check is off until
+  ticked (`IQAOPTIONAL`), a row per link MODEL; the fix = `RevitLinkType.
+  LoadFrom(path, CloseAllWorksets + Open(the rest open now))` OUTSIDE any
+  transaction, after the drawing's grid fixes (Moved reads the link's
+  grids), cloud path from `GetCloudModelPath`. **It clears Revit's Undo**
+  (said before and after). Never closed: a workset with anything but
+  datums / marks (`Companion`), grids on no user workset or a link not
+  workshared, the link's only open workset. Read back from the model.
+  Levels on that workset go too (AUTOVENT's `LevelSpan` / `LevelError`
+  then read none of that link's). Manage Links > Manage Worksets reopens.
+  Never run in Revit.
 - **Ducts**: one walk (`QADUCTS.Of`, 3D buckets), four checks;
   `QADUCTFIX` — every change its own `SubTransaction`; a hanging tap is
   replaced (`NewTakeoffFitting`); connectors carried as (owner, id).

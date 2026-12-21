@@ -150,10 +150,29 @@ namespace ATKINSMEC
                 "diagonally has no top or left end to speak of and is " +
                 "passed over.");
 
+            Heading("Grids: linked models' grids showing");
+            Body(
+                "Off until ticked. Lists each linked model whose grids " +
+                "show here, and what sits on the workset with them " +
+                "(levels, scope boxes).");
+            Body(
+                "Put the grids right closes that workset in the link, as " +
+                "Manage Links > Manage Worksets does. The link's grids go " +
+                "from every view and every placement, not one view " +
+                "template - Revit gives add-ins no way to untick a " +
+                "link's grids in a template. Levels on the same workset " +
+                "go too. A workset that also holds walls, doors or other " +
+                "parts of the building is never closed.");
+            Body(
+                "The link is reloaded, and Revit clears its Undo list " +
+                "when it does: Ctrl+Z will not bring the grids back. " +
+                "Manage Links > the link > Manage Worksets opens the " +
+                "workset again.");
+
             Heading("Grids: putting them right");
             Body(
                 "Put the grids right, on the Grids tab, fixes what the " +
-                "three grid checks found. It is the only thing in this " +
+                "grid checks found. It is the only thing in this " +
                 "add-in that changes the drawing itself, so it asks " +
                 "first and says exactly what it is about to do.");
             Body(

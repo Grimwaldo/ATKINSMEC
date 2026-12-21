@@ -19,7 +19,8 @@ $tests = @(
     'esptest', 'fittingtest', 'fixturedialogtest', 'icontest', 'insulatortest', 'levelrowtest', 'nwcsettingstest',
     'officetest', 'roomtagtest', 'roomtest', 'runtest', 'sheettest', 'synctest',
     'toggletest', 'ventfcutest', 'ventleveltest', 'ventsettingstest', 'geomtest',
-    'sprinklerruletest'
+    'sprinklerruletest',
+    'gridhidetest'
 )
 
 # Harnesses kept but not run by default, because they are out of step
