@@ -1,5 +1,38 @@
 # Work plan — state and next steps
 
+## EQUIPMENT CHANGER: the 3D window, each item its own type - 2026-12-21
+
+User: "is it possible to make a UI interface that shows the equipments or
+pipe accessories selected that are about to be changed in a 3d viewer (
+not a revit 3d view) and the user can select the pipe accesory or the
+equipment and select from the list that is attached next to the 3d
+viewer in the same window the family type". Proposed first (WPF
+Viewport3D, no library; neighbours grey; the plan coloured, replacing the
+confirm; Revit's PreviewControl rejected - nothing in it can be
+clicked); he answered "each item gets its own type yes"; the engine had
+merged, so the window went on top.
+
+Built: `EQUIPVIEW` (window), `EQUIPSCENE` (Revit/WPF-free model, tested),
+`EQUIPGEOMETRY` (shapes from the model), `EQUIPASK` (shows it, falls back
+to the old list), per-unit types in `EQUIPCHANGE.Run`, per-accessory types
+and walks of several sizes in the pipe flow. equiptest +38 checks (types
+per item, shapes, camera, lines of two sizes); 3 mutations caught (shared
+reducer always joins, a type given across families, the stop-at-a-changed
+-valve rule off). Builds 2022 / 2025 / 2027; EquipLab builds.
+`tests/equipviewpreview` renders it on made-up pipework (Windows only).
+**NEVER RUN IN REVIT.** Untried, to watch:
+- the preview callback opening (rolled-back) transactions while the WPF
+  window is modal - should be fine inside the command, never tried;
+- reading the shapes: how long 1,500 elements take, families with no
+  solid at Medium, nested / shared families, huge chillers (box);
+- WPF 3D on a remote desktop / no GPU (software rendering: slow, works);
+- hover hit-testing cost with many shapes;
+- the plan for equipment colours the walk at full resize; the change
+  itself may fall back (unit not moved, short resize, no resize).
+- To try: pick 3 FCUs of one family, give one another type, look at the
+  green ductwork and red stops, OK; then 2 valves of different sizes on
+  one pump set.
+
 ## EQUIPMENT CHANGER: pipe accessories to another size, pipes and headers following - 2026-12-21
 
 User: "for the equipment changer, we have a case where we need to change
@@ -47,13 +80,7 @@ dialogs never opened.** Untried, to watch on the first real run:
 - To try: a pump set, pick its isolating valve, pick the 300 type, read
   the confirm (where it stops), OK, look at the report, Ctrl+Z.
 
-**Pending with the user**: a window with its OWN 3D viewer (not a Revit
-view) to see the picked units / accessories and pick each one's type
-beside it. Offered: plain WPF Viewport3D (no new library), real geometry
-at coarse detail, neighbours grey, what would be resized coloured
-(replaces the confirm), each item its own type; Revit's PreviewControl
-cannot pick, so not that. Asked: each item its own type? Engine first
-(this) and the window after, or together?
+Merged as PR #17 (2026-12-21). The 3D window followed - next section.
 
 ## ALIGN TERMINALS: lights, switches, sockets, fire alarm devices, sprinklers - 2026-12-21
 

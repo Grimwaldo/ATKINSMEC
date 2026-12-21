@@ -42,7 +42,7 @@ so they run from any clone.
 | `fixturedialogtest` | AUTOVENT's Fixtures dialog, shown off-screen and worked through WPF: one row per model, picks in both lists (a tick, Space, Ctrl+A), the families search, what OK stores | VENTFIXTUREDIALOG, VENTSETTINGS, VENTLINKFILTER |
 | `insulatortest` | INSULATOR: DUCT INSULATION's own rules file read unchanged (its one-type legacy line folded in, accessories on with no line), pipe rules in a file of their own (accessories off until ticked), what an element is insulated for; the real window off-screen - two tabs, a row per system type plus saved ones greyed, a wrong row refused on its own tab, what Save writes, a model with no pipe insulation types leaving the pipe ticks as saved. `insulatortest preview <folder> [1.5]` renders both tabs | INSULATIONSETTINGS, INSULATIONForm, FORMSIZE |
 | `esptest` | DUCT ESP friction, index runs, joints between models, settings file | ESPAIR, ESPNET, ESPSETTINGS |
-| `equiptest` | Where an equipment resize stops; line direction | EQUIPSTOP, EQUIPLINE |
+| `equiptest` | Where an equipment resize stops; line direction; connectors matched; pipe accessories - where a new size spreads (headers both ways, reducers, lines of two sizes); the 3D window's model - types per item, shapes, camera | EQUIPSTOP, EQUIPREACH, EQUIPPIPEPLAN, EQUIPSCENE |
 | `chwjointtest` | CHW pipe to fan coil: system match, connector choice, how a pipe is brought (55 of the 64 checks it once had) | QACHWALIGN |
 | `chwsizetest` | The built-in ASHRAE sizing table against the office workbook, and its round trip | CHWSIZESHEET |
 | `chwtreetest` | CHW VOLUME's model list: each placement under the open model, nested links under their placement, a model placed again a repeat, the parent placement by nearest origin; the search shows what it finds with every row above it | CHWTREE, VENTLINKFILTER |
@@ -65,6 +65,7 @@ so they run from any clone.
 |---|---|
 | `ventpreview` | The real AUTOVENT XAML with a stub code-behind, at 1x and 1.5x. `ventpreview.exe <folder>`; with `tutorial` it also writes the control positions the tutorial video uses |
 | `esppreview` | The DUCT ESP window on a network built through the real ESPNET, at 1x and 1.5x |
+| `equipviewpreview` | The EQUIPMENT CHANGER 3D window (EQUIPVIEW) on made-up pipework: as it opens, a type chosen for both valves, one valve its own type, laptop-sized. `equipviewpreview <folder> [1.5]`; no arguments = the window, to try with the mouse |
 | `video\` | The AUTOVENT tutorial: `make_video.py` (storyboard and frames), `music.py` (composed soundtrack), `mp4enc` (Media Foundation encoder and checker) |
 | `aptprobe` | Not a test - prints the apartment pattern out of the office workbook |
 | `anchorsim.py` | Applies WinForms' anchor arithmetic to every designer and reports controls that end up on top of each other |

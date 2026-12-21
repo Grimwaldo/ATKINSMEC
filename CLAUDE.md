@@ -30,7 +30,7 @@ models — `QAAVF`'s style name and schema. Never rename those.
 | ALIGN TERMINALS | `ALIGNCommand.cs` | Moves air terminals, lights, lighting devices, electrical fixtures, fire alarm devices, sprinklers and fire protection onto the nearest of their own kind in a linked model. |
 | AUTOSYNC | `SYNCCommand.cs` | Saves and syncs every open model on a timer (≥5 min). |
 | NWC BATCH | `NWCCommand.cs` | Navisworks .nwc from a list of models (disk or ACC). |
-| EQUIPMENT CHANGER | `EQUIPCommand.cs` | Changes equipment/terminal type and resizes the ductwork on it up to the first reducer/tap/tee/terminal. Pipe accessories: another type, and the pipes in line (headers too) take its size. |
+| EQUIPMENT CHANGER | `EQUIPCommand.cs` | Changes equipment/terminal type and resizes the ductwork on it up to the first reducer/tap/tee/terminal. Pipe accessories: another type, and the pipes in line (headers too) take its size. A 3D window: each picked item its own type, the plan coloured. |
 | DUCT ESP | `ESPCommand.cs` | External static pressure across this model and linked models. |
 | SHEET QA | `QACommand.cs` | Seven pages: flowrate tags, grids, duct disconnections, FCU flows, CHW sizes, CHW disconnections, **Room tags** (rooms of ticked links untagged in plans on sheets, tagged once; duplicates removed). Most can fix what they find. |
 
@@ -1060,7 +1060,41 @@ Close, Cancel, Yes/No last), clears warnings only, `Stop` in `finally`.
 `CheckedListBox` cannot multi-select; `Unpick` after filling a grid.
 
 ## EQUIPMENT CHANGER
-**Pick → Finish → a type → OK** (user, 2026-11-18: "instead of using a
+**Pick → Finish → THE 3D WINDOW → OK** (user, 2026-12-21: "a UI interface
+that shows the equipments or pipe accessories selected ... in a 3d viewer
+(not a revit 3d view) and the user can select the pipe accesory or the
+equipment and select from the list that is attached next to the 3d
+viewer in the same window the family type"; "each item gets its own type
+yes"). `EQUIPVIEW` (WPF, built in code, REVIT-FREE; modal, owner = Revit
+via `WindowInteropHelper`): left our own viewer (`Viewport3D`, no library
+- Revit's PreviewControl cannot be clicked), right the picked items
+(Extended selection; all selected on opening so one click types them
+all) and the selected items' families' types (a type goes only to items
+of its own family; "Keep as it is"; pipe types show their size). Click in
+the view picks (Ctrl adds); left drag orbit, right / wheel drag pan,
+Shift + wheel drag orbit, wheel zoom at the cursor, wheel double-click
+fit; Fit all / Zoom to selected / Top / 3D. Each type chosen calls the
+command's PREVIEW callback (reads only, in the command's API context -
+the window is modal) and colours the plan: picked blue, selected orange,
+follows the new size green, other valve to its own type purple, stops
+red, not changed dark red; the summary says it, OK only when something
+changes. **The window IS the confirm.** `EQUIPSCENE` (Revit- and WPF-free,
+equiptest): `EQUIPMESH`, `EQUIPITEM`, `EQUIPCHOICE`, `EQUIPPREVIEW`
+(roles ranked: refused > picked > swapped > resized > stop),
+`EQUIPCHOOSE`, `EQUIPSHAPES`, `EQUIPCAMERA` (WPF's FieldOfView is
+HORIZONTAL). Model coordinates are moved near the origin first (single
+precision). `EQUIPGEOMETRY`: pipes/ducts BUILT from line + size (their
+Coarse geometry is a line), families triangulated at MEDIUM (Coarse is
+often symbolic lines), else Fine, Coarse, then their box; > 40,000
+triangles = box; plus what stands within 2 m of each picked item
+(`BoundingBoxIntersectsFilter`, MEP categories, 1,500 nearest); the
+preview adds shapes the plan reaches. `EQUIPASK` shows it; if it cannot
+open, the old `EQUIPPICK` list (one type, its family's items) - the pipe
+flow then confirms with the TaskDialog as before. Preview off Revit:
+`tests/equipviewpreview [folder [1.5]]` (Windows; no args = try the mouse).
+**Never run in Revit.**
+
+Before 2026-12-21: **Pick → Finish → a type → OK** (user, 2026-11-18: "instead of using a
 big window ... select the element ... after pressing finish it will give
 a list of the types of the family ... resize the ductwork checkbox to be
 removed ... very simple with ok and cancel"). One modal command:
@@ -1179,6 +1213,15 @@ the table says to resize by hand). Shape changes refused.
     (valve on a pump flange) = "add a reducer by hand". Report counts
     read back from the model. QACHWLOG's text (`QACHWLOG.Text`) is copied
     into the equip log. **Never run in Revit**; the lab does not cover it.
+  - **EACH ITEM ITS OWN TYPE** (3D window): `EQUIPPIPEREAD.Ask(size,
+    wanted)` - a picked accessory with a type goes to IT (any size); one
+    met on the way of a family chosen at this size goes to that type
+    (two: `Closest`); else as before. `EQUIPPIPECOMMAND.PlanFor`: one walk
+    per size (`CopyTo` keeps each walk's pieces), then `Merge` over all.
+    **Lines of two sizes**: a reducer or tee both drive from their own
+    side (`DrivenStop`) stays two lines, reconciled to both; a line that
+    STOPS at a piece the other changes is joined - and refused (two sizes).
+    `EQUIPCHANGE.Run(doc, unit -> type, resize)`: equipment, one undo.
 
 ## DUCT ESP
 Its own calculation across this model and ticked links (`ESPCOLLECT`
