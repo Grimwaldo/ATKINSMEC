@@ -212,7 +212,7 @@ namespace ATKINSMEC
 
                 PushButtonData alignbuttondata = new PushButtonData("Tool5", "ALIGN TERMINALS", path, "ATKINSMEC.ALIGNCommand");
                 Dress(alignbuttondata, "alignterminals");
-                alignbuttondata.ToolTip = "Moves this model's air terminals onto the nearest air terminal in a linked architectural model, in plan and at the same height.";
+                alignbuttondata.ToolTip = "Moves this model's air terminals, lights, switches, sockets, fire alarm devices and sprinklers onto the nearest of the same kind in a linked model, in plan and at the same height.";
                 PushButton alignbutton = panel.AddItem(alignbuttondata) as PushButton;
 
                 PushButtonData qabuttondata = new PushButtonData("Tool6", "SHEET QA", path, "ATKINSMEC.QACommand");

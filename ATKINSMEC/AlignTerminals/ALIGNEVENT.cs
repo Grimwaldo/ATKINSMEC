@@ -34,6 +34,8 @@ namespace ATKINSMEC
         // Inputs
         public ALIGNTERMINALS.Options Options { get; set; }
         public List<ALIGNTERMINALS.Match> ToApply { get; set; }
+        public bool Turn { get; set; }
+        public HashSet<long> PickKinds { get; set; }
         public long ZoomTo { get; set; }
 
         public void Execute(UIApplication app)
@@ -110,10 +112,15 @@ namespace ATKINSMEC
             if (doc == null || Form == null)
                 return;
 
+            HashSet<long> kinds;
+
+            HashSet<long> selected = CurrentTerminals(app, out kinds);
+
             Form.ShowLinks(
                 RVTLINKSELECTION.GetLinks(doc),
                 ALIGNTERMINALS.CountInModel(doc),
-                CurrentTerminals(app));
+                selected,
+                kinds);
         }
 
         private void DoFind(UIApplication app)
@@ -141,8 +148,8 @@ namespace ATKINSMEC
             {
                 IList<Reference> references = uiDoc.Selection.PickObjects(
                     ObjectType.Element,
-                    new ALIGNSELECTIONFILTER(),
-                    "Pick the air terminals to align, then Finish");
+                    new ALIGNSELECTIONFILTER(PickKinds),
+                    "Pick what to align, then Finish");
 
                 var chosen = new HashSet<long>();
 
@@ -169,13 +176,28 @@ namespace ATKINSMEC
             // One transaction, so the whole alignment is a single undo
             // step rather than hundreds
             using (var transaction = new Transaction(
-                       doc, "Align air terminals to link"))
+                       doc, "Align to link"))
             {
                 transaction.Start();
 
-                moved = ALIGNTERMINALS.Apply(doc, ToApply);
+                moved = ALIGNTERMINALS.Apply(doc, ToApply, Turn);
 
-                transaction.Commit();
+                // From the model, not from what was attempted: a commit
+                // Revit refuses takes every move with it
+                if (transaction.Commit() != TransactionStatus.Committed)
+                {
+                    foreach (ALIGNTERMINALS.Match match in ToApply)
+                    {
+                        if (!match.Moved)
+                            continue;
+
+                        match.Moved = false;
+                        match.Turned = false;
+                        match.Problem = "Revit refused the change - nothing moved";
+                    }
+
+                    moved = 0;
+                }
             }
 
             Form.Applied(moved, ToApply.Count);
@@ -221,10 +243,14 @@ namespace ATKINSMEC
             }
         }
 
-        // Whatever air terminals happen to be selected right now
-        private static HashSet<long> CurrentTerminals(UIApplication app)
+        // Whatever of the kinds it knows happens to be selected right
+        // now, and which kinds those are
+        private static HashSet<long> CurrentTerminals(
+            UIApplication app, out HashSet<long> kinds)
         {
             var terminals = new HashSet<long>();
+
+            kinds = new HashSet<long>();
 
             UIDocument uiDoc = app.ActiveUIDocument;
 
@@ -240,9 +266,13 @@ namespace ATKINSMEC
                 if (element == null || element.Category == null)
                     continue;
 
-                if (element.Category.Id.ToValue() ==
-                    (long)BuiltInCategory.OST_DuctTerminal)
-                    terminals.Add(id.ToValue());
+                long category = element.Category.Id.ToValue();
+
+                if (ALIGNTERMINALS.KindOf(category) == null)
+                    continue;
+
+                terminals.Add(id.ToValue());
+                kinds.Add(category);
             }
 
             return terminals;

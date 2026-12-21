@@ -2,19 +2,30 @@ using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Autodesk.Revit.UI.Selection;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace ATKINSMEC
 {
-    // Only air terminals may be picked
+    // Only the kinds being aligned may be picked (every kind ALIGN
+    // TERMINALS knows, when none is given)
     public class ALIGNSELECTIONFILTER : ISelectionFilter
     {
+        private readonly HashSet<long> _kinds;
+
+        public ALIGNSELECTIONFILTER(IEnumerable<long> kinds = null)
+        {
+            _kinds = kinds == null
+                ? new HashSet<long>(ALIGNTERMINALS.Kinds.Select(k => k.Id))
+                : new HashSet<long>(kinds);
+        }
+
         public bool AllowElement(Element element)
         {
             if (element == null || element.Category == null)
                 return false;
 
-            return element.Category.Id.ToValue() ==
-                   (long)BuiltInCategory.OST_DuctTerminal;
+            return _kinds.Contains(element.Category.Id.ToValue());
         }
 
         public bool AllowReference(Reference reference, XYZ position)
@@ -23,8 +34,10 @@ namespace ATKINSMEC
         }
     }
 
-    // Fifth add-in: moves this model's air terminals onto the ones in a
-    // linked architectural model, in plan and in height.
+    // Fifth add-in: moves this model's air terminals - and since
+    // 2026-12-21 its lights, lighting devices, electrical fixtures, fire
+    // alarm devices, sprinklers and fire protection - onto their own
+    // kind in a linked model, in plan and in height.
     //
     // The window is modeless, so the model stays usable while it is open,
     // a terminal can be shown in the view from the list, and picking
@@ -47,7 +60,7 @@ namespace ATKINSMEC
 
             if (uiDoc == null || uiDoc.Document == null)
             {
-                message = "Open the model with the air terminals first.";
+                message = "Open the model with the items to align first.";
 
                 return Result.Failed;
             }

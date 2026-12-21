@@ -4,16 +4,30 @@ using System.Linq;
 
 namespace ATKINSMEC
 {
-    // WHICH LINKED TERMINAL EACH OF THIS MODEL'S TERMINALS GOES TO - the
+    // WHICH LINKED ITEM EACH OF THIS MODEL'S ITEMS GOES TO - the
     // Revit-free half of ALIGNTERMINALS.Plan, so the matching is tested
     // as it is rather than as a copy (tests\aligntest). Moved out of
     // ALIGNTERMINALS unchanged on 2026-10-06, after the copy that tested
     // it was lost to Windows cleaning %TEMP%.
     //
-    //   - PLAN DISTANCE ONLY. The elevation is the thing being put right,
-    //     so counting it would let a badly levelled terminal match the
-    //     wrong ceiling.
-    //   - NEAREST FIRST, and each linked terminal CLAIMED ONCE - otherwise
+    //   - THE SAME KIND ONLY (2026-12-21, lights, sockets, fire alarm
+    //     devices and sprinklers joined the air terminals): a light goes
+    //     to a light, never to the smoke detector beside it. Kind = the
+    //     Revit category.
+    //   - THE REACH IS A PLAN DISTANCE: the height is the thing being put
+    //     right, so a terminal 1 m off in plan and 1.2 m low is still
+    //     within a 1.5 m reach.
+    //   - NEVER MORE THAN maxHeight APART IN HEIGHT (2 m in the add-in).
+    //     Measured in plan alone, a terminal on a typical floor was
+    //     exactly as near the diffuser straight above it on the next
+    //     floor, and the tie could send it up a storey.
+    //   - RANKED BY THE 3D DISTANCE: a socket at 300 and another at 1100
+    //     straight above it are the same distance away in plan; each must
+    //     go to the one at its own height. (The cost: two candidates a
+    //     few hundred mm apart in plan at different heights, with this
+    //     model's height wrong, can rank the other way - rare, and the
+    //     table shows every move before Align.)
+    //   - NEAREST FIRST, and each linked item CLAIMED ONCE - otherwise
     //     two terminals can be dragged onto one diffuser and stack.
     //   - BUCKETED by the search radius, so each terminal looks at the
     //     nine cells round it rather than every candidate in the job.
@@ -26,6 +40,7 @@ namespace ATKINSMEC
         {
             public long Id;              // this model's terminals; unused on targets
             public double X, Y, Z;
+            public long Kind;            // the Revit category: only the same kind is matched
             public string Family = string.Empty;
             public string Type = string.Empty;
         }
@@ -35,6 +50,7 @@ namespace ATKINSMEC
             public long TerminalId;
             public int Target;           // index into the targets given
             public double Distance;      // in plan
+            public double Rank;          // in 3D - what decides who goes where
         }
 
         public static List<Pair> Match(
@@ -42,7 +58,8 @@ namespace ATKINSMEC
             IList<Point> targets,
             double maxDistance,
             bool sameFamily,
-            bool sameType)
+            bool sameType,
+            double maxHeight = 0)        // <= 0: no limit
         {
             var matched = new List<Pair>();
 
@@ -65,21 +82,32 @@ namespace ATKINSMEC
                     if (!Allowed(terminal, target, sameFamily, sameType))
                         continue;
 
+                    double rise = Math.Abs(terminal.Z - target.Z);
+
+                    if (maxHeight > 0 && rise > maxHeight)
+                        continue;
+
                     double distance = PlanDistance(terminal, target);
 
                     if (distance > maxDistance)
                         continue;
 
-                    pairs.Add(new Pair { TerminalId = terminal.Id, Target = t, Distance = distance });
+                    pairs.Add(new Pair
+                    {
+                        TerminalId = terminal.Id,
+                        Target = t,
+                        Distance = distance,
+                        Rank = Math.Sqrt(distance * distance + rise * rise)
+                    });
                 }
             }
 
-            // Nearest first. A TIE is settled by terminal, then target,
-            // so two runs on one model cannot disagree - the plain sort
-            // this replaced left ties in whatever order it liked.
+            // Nearest (in 3D) first. A TIE is settled by terminal, then
+            // target, so two runs on one model cannot disagree - the plain
+            // sort this replaced left ties in whatever order it liked.
             pairs.Sort((a, b) =>
             {
-                int by = a.Distance.CompareTo(b.Distance);
+                int by = a.Rank.CompareTo(b.Rank);
 
                 if (by != 0)
                     return by;
@@ -176,9 +204,13 @@ namespace ATKINSMEC
             }
         }
 
-        // Restricted to the same family, or the same family and type
+        // The same kind always; restricted further to the same family, or
+        // the same family and type
         public static bool Allowed(Point terminal, Point target, bool sameFamily, bool sameType)
         {
+            if (terminal.Kind != target.Kind)
+                return false;
+
             if (sameType)
                 return Same(terminal.Family, target.Family) && Same(terminal.Type, target.Type);
 
