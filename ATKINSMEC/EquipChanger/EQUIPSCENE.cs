@@ -675,7 +675,9 @@ namespace ATKINSMEC
             return Math.Atan(Math.Tan(halfWidth) / aspect);
         }
 
-        // All of it in view, looking the way it looks now
+        // All of it in view, looking the way it looks now, as tight as its
+        // eight corners allow (a sphere round the box left a third of the
+        // view empty), with a little room round the edge
         public void Fit(double[] bounds, double aspect)
         {
             if (bounds == null)
@@ -688,14 +690,57 @@ namespace ATKINSMEC
                 (bounds[2] + bounds[5]) / 2
             };
 
-            double radius = Math.Max(1.0, EQUIPSHAPES.Length(new[]
+            double across = Math.Tan(FieldOfView * Math.PI / 360);
+            double upDown = Math.Tan(HalfHeightAngle(aspect));
+
+            double[] right = Right();
+            double[] up = Up();
+            double[] look = Look();
+
+            double distance = 1.0;
+
+            for (int corner = 0; corner < 8; corner++)
             {
-                bounds[3] - bounds[0], bounds[4] - bounds[1], bounds[5] - bounds[2]
-            }) / 2);
+                double[] p =
+                {
+                    ((corner & 1) == 0 ? bounds[0] : bounds[3]) - Target[0],
+                    ((corner & 2) == 0 ? bounds[1] : bounds[4]) - Target[1],
+                    ((corner & 4) == 0 ? bounds[2] : bounds[5]) - Target[2]
+                };
 
-            double half = Math.Min(FieldOfView * Math.PI / 360, HalfHeightAngle(aspect));
+                double x = Math.Abs(EQUIPSHAPES.Dot(p, right));
+                double y = Math.Abs(EQUIPSHAPES.Dot(p, up));
+                double z = EQUIPSHAPES.Dot(p, look);
 
-            Distance = radius / Math.Sin(half) * 1.05;
+                // In view when |x| <= (distance + z) tan(across) and the
+                // same up and down
+                distance = Math.Max(distance, x / across - z);
+                distance = Math.Max(distance, y / upDown - z);
+            }
+
+            Distance = distance * Margin;
+        }
+
+        // Room round the edge of a fit
+        public const double Margin = 1.08;
+
+        // Where a model point lands on screen, -1..1 across and up (0, 0 =
+        // the middle); false when it is behind the camera
+        public bool Project(double[] point, double aspect, out double x, out double y)
+        {
+            double[] p = EQUIPSHAPES.Minus(point, Position());
+
+            double depth = EQUIPSHAPES.Dot(p, Look());
+
+            x = y = 0;
+
+            if (depth <= 0)
+                return false;
+
+            x = EQUIPSHAPES.Dot(p, Right()) / (depth * Math.Tan(FieldOfView * Math.PI / 360));
+            y = EQUIPSHAPES.Dot(p, Up()) / (depth * Math.Tan(HalfHeightAngle(aspect)));
+
+            return true;
         }
 
         public void Orbit(double dx, double dy)

@@ -17,7 +17,8 @@ namespace equipviewpreview
     //
     //   equipviewpreview                 the window, to try with the mouse
     //   equipviewpreview <folder> [1.5]  PNGs: as it opens, after a type is
-    //                                    chosen, and laptop-sized (1280 x 690)
+    //                                    chosen, one valve its own type, one
+    //                                    refused, and laptop-sized (1280 x 690)
     //
     // Windows only (WPF). LOOK at the pictures: nothing here checks them.
     internal static class Program
@@ -66,6 +67,11 @@ namespace equipviewpreview
 
             Shoot(window, Path.Combine(folder, "equipview-each" + tag + ".png"), scale);
 
+            // A size the pipe type cannot take: that valve is not changed
+            Choose(window, "BV 1000");
+
+            Shoot(window, Path.Combine(folder, "equipview-refused" + tag + ".png"), scale);
+
             window.Close();
 
             // A 1080p laptop at 150 %: 1280 x 720 DIPs, less the taskbar
@@ -102,7 +108,9 @@ namespace equipviewpreview
             meshes.Add(Tee(202, "Pipe Fittings 202 - Tee", 26, 0, 10, 400));
 
             // Two branches: 250 pipe, valve, 250 pipe, pump
-            meshes.Add(Pipe(111, "Pipes 111 - 250 mm", 10, 1.0, 10, 10, 6, 10, 250));
+            meshes.Add(Pipe(111, "Pipes 111 - 250 mm", 10, 1.0, 10, 10, 3.2, 10, 250));
+            meshes.Add(Valve(5, "Pipe Accessories GV-01 - Gate Valve 250", 10, 4.0, 10));
+            meshes.Add(Pipe(113, "Pipes 113 - 250 mm", 10, 4.8, 10, 10, 6, 10, 250));
             meshes.Add(Valve(1, "Pipe Accessories BV-01 - BV 250", 10, 6.8, 10));
             meshes.Add(Pipe(112, "Pipes 112 - 250 mm", 10, 7.6, 10, 10, 13, 10, 250));
             meshes.Add(Box(301, "Mechanical Equipment P-01 - Pump", 8.5, 13, 8, 11.5, 17, 11.5));
@@ -137,13 +145,15 @@ namespace equipviewpreview
                 items, choices, meshes, now => Plan(now, choices), true);
         }
 
-        // What the command would say: each valve's branch follows, the pump
-        // gets a reducer, the header stays (400 is bigger)
+        // What the command would say: each valve's branch follows (the gate
+        // valve on BV-01's branch to its own type), the pump gets a reducer,
+        // the header stays (400 is bigger); 1000 mm is not in the pipe
+        // type's routing preferences, so that valve is not changed
         private static EQUIPPREVIEW Plan(List<EQUIPITEM> items, List<EQUIPCHOICE> choices)
         {
             var plan = new EQUIPPREVIEW();
 
-            int pipes = 0;
+            int pipes = 0, accessories = 0;
 
             var sizes = new HashSet<string>();
 
@@ -151,28 +161,53 @@ namespace equipviewpreview
             {
                 EQUIPCHOICE choice = EQUIPCHOOSE.Find(choices, item.Chosen);
 
-                long first = item.Id == 1 ? 111 : 121;
+                if (choice.Size == "1000 mm")
+                {
+                    plan.Set(item.Id, EQUIPROLE.Refused);
+                    plan.Lines.Add(item.Name + ": NOT changed - the pipe type has no 1000 mm in its routing preferences.");
+
+                    continue;
+                }
 
                 plan.Set(item.Id, EQUIPROLE.Picked);
-                plan.Set(first, EQUIPROLE.Resized);
-                plan.Set(first + 1, EQUIPROLE.Resized);
+
+                long[] branch = item.Id == 1 ? new long[] { 111, 113, 112 } : new long[] { 121, 122 };
+
+                foreach (long id in branch)
+                    plan.Set(id, EQUIPROLE.Resized);
+
+                if (item.Id == 1)
+                {
+                    plan.Set(5, EQUIPROLE.Swapped);
+                    accessories++;
+                }
+
                 plan.Set(item.Id == 1 ? 201 : 202, EQUIPROLE.Stop);
                 plan.Set(item.Id == 1 ? 301 : 302, EQUIPROLE.Stop);
 
-                pipes += 2;
+                pipes += branch.Length;
+                accessories++;
 
                 sizes.Add(choice.Size);
 
-                plan.Lines.Add(item.Name + " (" + choice.Size + "): 2 pipes; stops at a header already big enough, " +
+                plan.Lines.Add(item.Name + " (" + choice.Size + "): " + branch.Length + " pipes" +
+                               (item.Id == 1 ? ", 2 accessories" : string.Empty) +
+                               "; stops at a header already big enough, " +
                                "Mechanical Equipment P-0" + item.Id + " (a reducer goes in).");
+
+                if (item.Id == 1)
+                    plan.Lines.Add("   Pipe Accessories GV-01: to Gate Valve " + choice.Size.Replace(" mm", string.Empty));
+
                 plan.Lines.Add("   Pipe Fittings " + (item.Id == 1 ? 201 : 202) + ": the header is already 400 mm, kept");
 
                 plan.CanRun = true;
             }
 
             if (plan.CanRun)
-                plan.Headline = "Change " + items.Count(i => i.Changing) + " accessories, " + pipes +
+                plan.Headline = "Change " + accessories + " accessories, " + pipes +
                                 " pipes and 0 fittings" + (sizes.Count == 1 ? " to " + sizes.First() : string.Empty);
+            else if (items.Any(i => i.Changing))
+                plan.Headline = "Nothing can be changed as chosen";
 
             return plan;
         }
@@ -283,15 +318,19 @@ namespace equipviewpreview
                 System.Windows.Threading.DispatcherPriority.ContextIdle);
         }
 
+        // The window's inside: its outer size has the frame, which a
+        // RenderTargetBitmap leaves empty
         private static void Shoot(Window window, string path, double scale)
         {
             Settle(window);
 
+            var inside = (FrameworkElement)window.Content;
+
             var bitmap = new RenderTargetBitmap(
-                (int)(window.ActualWidth * scale), (int)(window.ActualHeight * scale),
+                (int)(inside.ActualWidth * scale), (int)(inside.ActualHeight * scale),
                 96 * scale, 96 * scale, PixelFormats.Pbgra32);
 
-            bitmap.Render(window);
+            bitmap.Render(inside);
 
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));

@@ -58,6 +58,9 @@ namespace ATKINSMEC
 
         private EQUIPPREVIEW _last = new EQUIPPREVIEW();
 
+        // The surroundings drawn see-through (on), or solid
+        private bool _ghost = true;
+
         // ---- the mouse ----
         private Point _down;
         private Point _was;
@@ -89,12 +92,20 @@ namespace ATKINSMEC
         private static readonly Brush Chosen = Solid(0x1E, 0x5A, 0xC8);
 
         private static readonly Color AroundColour = Color.FromRgb(0xC9, 0xCE, 0xD4);
+
+        // The surroundings SEE-THROUGH (first render on the user's PC: the
+        // duct over the pump branches hid both valves in every picture)
+        private static readonly Color GhostColour = Color.FromArgb(0x5C, 0xB4, 0xBB, 0xC4);
         private static readonly Color PickedColour = Color.FromRgb(0x4A, 0x7F, 0xE0);
         private static readonly Color SelectedColour = Color.FromRgb(0xF5, 0x9E, 0x0B);
         private static readonly Color ResizedColour = Color.FromRgb(0x3C, 0xA5, 0x4E);
         private static readonly Color SwappedColour = Color.FromRgb(0x8E, 0x5C, 0xC9);
         private static readonly Color StopColour = Color.FromRgb(0xE0, 0x46, 0x3C);
-        private static readonly Color RefusedColour = Color.FromRgb(0x7A, 0x24, 0x24);
+        // Not maroon: beside the red of a stop it read as the same thing
+        private static readonly Color RefusedColour = Color.FromRgb(0x2E, 0x3A, 0x46);
+
+        private static readonly Brush RowPicked = Solid(0xCC, 0xE3, 0xFF);
+        private static readonly Brush RowHover = Solid(0xEA, 0xF3, 0xFF);
 
         private readonly Dictionary<Color, Material> _paints = new Dictionary<Color, Material>();
 
@@ -218,6 +229,23 @@ namespace ATKINSMEC
             tools.Children.Add(Tool("Top", "Look straight down", delegate { _eye.Top(); FitTo(_bounds); }));
             tools.Children.Add(Tool("3D", "Look from a corner", delegate { _eye.Corner(); FitTo(_bounds); }));
 
+            var ghost = new System.Windows.Controls.Primitives.ToggleButton
+            {
+                Content = new TextBlock { Text = "See-through" },
+                ToolTip = "What is round the picked items drawn see-through, or solid",
+                IsChecked = true,
+                Padding = new Thickness(9, 3, 9, 3),
+                Margin = new Thickness(6, 0, 5, 0),
+                Foreground = Ink,
+                BorderBrush = Solid(0xC2, 0xC9, 0xD1),
+                Focusable = false
+            };
+
+            ghost.Checked += delegate { _ghost = true; Recolour(); };
+            ghost.Unchecked += delegate { _ghost = false; Recolour(); };
+
+            tools.Children.Add(ghost);
+
             overlay.Children.Add(tools);
 
             // Top right: what is under the cursor
@@ -237,15 +265,14 @@ namespace ATKINSMEC
             // Bottom right: the mouse
             overlay.Children.Add(new TextBlock
             {
-                Text = "Click to pick \u00B7 drag to orbit \u00B7 right or wheel drag to pan \u00B7 wheel to zoom",
+                Text = "Click: pick \u00B7 drag: orbit \u00B7 right-drag: pan \u00B7 wheel: zoom",
                 Foreground = Muted,
                 FontSize = 11.5,
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Bottom,
                 Margin = new Thickness(10, 10, 14, 10),
-                TextWrapping = TextWrapping.Wrap,
-                TextAlignment = TextAlignment.Right,
-                MaxWidth = 320,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 420,
                 IsHitTestVisible = false
             });
 
@@ -306,7 +333,8 @@ namespace ATKINSMEC
                 panel.Children.Add(Swatch(SwappedColour, "Other valve to its own type"));
 
             panel.Children.Add(Swatch(StopColour, "Stops here"));
-            panel.Children.Add(Swatch(RefusedColour, "Not changed"));
+            panel.Children.Add(Swatch(RefusedColour, "Can't change (see the summary)"));
+            panel.Children.Add(Swatch(AroundColour, "Not changing"));
 
             return new Border
             {
@@ -367,6 +395,7 @@ namespace ATKINSMEC
             }, 1);
 
             _list.SelectionMode = SelectionMode.Extended;
+            _list.ItemContainerStyle = RowStyle();
             _list.BorderBrush = Line;
             _list.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
@@ -387,6 +416,7 @@ namespace ATKINSMEC
             Put(grid, _typesHint, 4);
 
             _types.SelectionMode = SelectionMode.Single;
+            _types.ItemContainerStyle = RowStyle();
             _types.BorderBrush = Line;
             _types.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             ScrollViewer.SetHorizontalScrollBarVisibility(_types, ScrollBarVisibility.Disabled);
@@ -450,6 +480,45 @@ namespace ATKINSMEC
             Put(grid, buttons, 7);
 
             return grid;
+        }
+
+        // A row that shows it is selected: light blue, not the theme's faint
+        // grey (first render: "hard to see which type is chosen")
+        private static Style RowStyle()
+        {
+            var back = new FrameworkElementFactory(typeof(Border), "Back");
+
+            back.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+            back.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+
+            var content = new FrameworkElementFactory(typeof(ContentPresenter));
+
+            content.SetValue(FrameworkElement.HorizontalAlignmentProperty,
+                new TemplateBindingExtension(Control.HorizontalContentAlignmentProperty));
+
+            back.AppendChild(content);
+
+            var template = new ControlTemplate(typeof(ListBoxItem)) { VisualTree = back };
+
+            var hover = new MultiTrigger();
+            hover.Conditions.Add(new Condition(UIElement.IsMouseOverProperty, true));
+            hover.Conditions.Add(new Condition(UIElement.IsEnabledProperty, true));
+            hover.Setters.Add(new Setter(Border.BackgroundProperty, RowHover, "Back"));
+
+            // After the hover, so a selected row stays blue under the mouse
+            var picked = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
+            picked.Setters.Add(new Setter(Border.BackgroundProperty, RowPicked, "Back"));
+
+            template.Triggers.Add(hover);
+            template.Triggers.Add(picked);
+
+            var style = new Style(typeof(ListBoxItem));
+
+            style.Setters.Add(new Setter(Control.TemplateProperty, template));
+            style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(6, 3, 6, 3)));
+
+            return style;
         }
 
         private static void Put(Grid grid, UIElement element, int row)
@@ -535,14 +604,22 @@ namespace ATKINSMEC
         }
 
         // Every shape coloured for what it is in the plan, and the picked
-        // items selected on the right in orange
+        // items selected on the right in orange. What is only round them is
+        // drawn see-through, AFTER everything solid: WPF blends a
+        // see-through shape with what was drawn before it, so a valve
+        // behind a duct still shows.
         private void Recolour()
         {
             var selected = new HashSet<long>(Selected().Select(i => i.Id));
 
+            var solid = new List<GeometryModel3D>();
+            var ghosts = new List<GeometryModel3D>();
+
             foreach (KeyValuePair<long, GeometryModel3D> pair in _models)
             {
                 Color colour;
+
+                bool ghost = false;
 
                 if (selected.Contains(pair.Key))
                     colour = SelectedColour;
@@ -553,7 +630,9 @@ namespace ATKINSMEC
                     if (!_last.Roles.TryGetValue(pair.Key, out role))
                         role = Is(pair.Key) ? EQUIPROLE.Picked : EQUIPROLE.Around;
 
-                    colour = ColourOf(role);
+                    ghost = role == EQUIPROLE.Around && _ghost;
+
+                    colour = ghost ? GhostColour : ColourOf(role);
                 }
 
                 Material paint = Paint(colour);
@@ -563,6 +642,29 @@ namespace ATKINSMEC
                     pair.Value.Material = paint;
                     pair.Value.BackMaterial = paint;
                 }
+
+                (ghost ? ghosts : solid).Add(pair.Value);
+            }
+
+            // Solid first, then the see-through: only when the order is
+            // not that already
+            int at = 0;
+            bool inOrder = _scene.Children.Count == solid.Count + ghosts.Count;
+
+            foreach (GeometryModel3D model in solid.Concat(ghosts))
+            {
+                if (!inOrder)
+                    break;
+
+                inOrder = ReferenceEquals(_scene.Children[at++], model);
+            }
+
+            if (!inOrder)
+            {
+                _scene.Children.Clear();
+
+                foreach (GeometryModel3D model in solid.Concat(ghosts))
+                    _scene.Children.Add(model);
             }
         }
 
@@ -771,24 +873,40 @@ namespace ATKINSMEC
                 _list.SelectedItems.Clear();
         }
 
-        private RayMeshGeometry3DHitTestResult Hit(Point at)
+        // Everything under the cursor, nearest first
+        private List<RayMeshGeometry3DHitTestResult> Hits(Point at)
         {
+            var hits = new List<RayMeshGeometry3DHitTestResult>();
+
             try
             {
                 Point inside = _surface.TranslatePoint(at, _viewport);
 
-                return VisualTreeHelper.HitTest(_viewport, inside) as RayMeshGeometry3DHitTestResult;
+                VisualTreeHelper.HitTest(
+                    _viewport,
+                    null,
+                    delegate (HitTestResult result)
+                    {
+                        var hit = result as RayMeshGeometry3DHitTestResult;
+
+                        if (hit != null)
+                            hits.Add(hit);
+
+                        return HitTestResultBehavior.Continue;
+                    },
+                    new PointHitTestParameters(inside));
             }
             catch
             {
-                return null;
             }
+
+            hits.Sort((a, b) => a.DistanceToRayOrigin.CompareTo(b.DistanceToRayOrigin));
+
+            return hits;
         }
 
-        private long HitId(Point at)
+        private long IdOf(RayMeshGeometry3DHitTestResult hit)
         {
-            RayMeshGeometry3DHitTestResult hit = Hit(at);
-
             long id;
 
             return hit != null && hit.ModelHit is GeometryModel3D &&
@@ -797,11 +915,32 @@ namespace ATKINSMEC
                 : 0;
         }
 
+        // What a click or the cursor means: a picked item anywhere under it
+        // while the surroundings are see-through (they are drawn over it),
+        // else the nearest thing
+        private long HitId(Point at)
+        {
+            List<RayMeshGeometry3DHitTestResult> hits = Hits(at);
+
+            if (_ghost)
+            {
+                foreach (RayMeshGeometry3DHitTestResult hit in hits)
+                {
+                    long id = IdOf(hit);
+
+                    if (id != 0 && Is(id))
+                        return id;
+                }
+            }
+
+            return hits.Count == 0 ? 0 : IdOf(hits[0]);
+        }
+
         private Point3D? HitPoint(Point at)
         {
-            RayMeshGeometry3DHitTestResult hit = Hit(at);
+            List<RayMeshGeometry3DHitTestResult> hits = Hits(at);
 
-            return hit == null ? (Point3D?)null : hit.PointHit;
+            return hits.Count == 0 ? (Point3D?)null : hits[0].PointHit;
         }
 
         // ==================================================

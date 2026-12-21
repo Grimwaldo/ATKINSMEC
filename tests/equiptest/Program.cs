@@ -1168,10 +1168,32 @@ internal static class Program
         double[] position = eye.Position();
         double[] toCentre = EQUIPSHAPES.Minus(new double[] { 120, 215, 5 }, position);
 
-        Check("Fit looks at the middle of everything, far enough to see it all",
+        double widest = 0;
+        bool inView = true;
+
+        for (int corner = 0; corner < 8; corner++)
+        {
+            double[] p =
+            {
+                (corner & 1) == 0 ? bounds[0] : bounds[3],
+                (corner & 2) == 0 ? bounds[1] : bounds[4],
+                (corner & 4) == 0 ? bounds[2] : bounds[5]
+            };
+
+            double sx, sy;
+
+            if (!eye.Project(p, 1.6, out sx, out sy) || Math.Abs(sx) > 1 || Math.Abs(sy) > 1)
+                inView = false;
+
+            widest = Math.Max(widest, Math.Max(Math.Abs(sx), Math.Abs(sy)));
+        }
+
+        Check("Fit looks at the middle of everything",
             Close(eye.Target[0], 120) && Close(eye.Target[1], 215) && Close(eye.Target[2], 5) &&
-            Close(EQUIPSHAPES.Dot(EQUIPSHAPES.Unit(toCentre), look), 1) &&
-            eye.Distance > 25.5 / Math.Sin(eye.HalfHeightAngle(1.6)) * 0.99);
+            Close(EQUIPSHAPES.Dot(EQUIPSHAPES.Unit(toCentre), look), 1));
+
+        Check("... every corner in view, and it fills the view (" + widest.ToString("0.00") + " of the way to an edge)",
+            inView && widest > 0.85);
 
         double before = eye.Distance;
 
