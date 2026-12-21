@@ -1131,6 +1131,23 @@ internal static class Program
         Check("an upright duct with no width way given still has a box",
             upright.TriangleCount == 12 && upright.Bounds()[5] > 9.99);
 
+        // A joined end is open: its disc would lie on the fitting's face
+        var open = new EQUIPMESH();
+
+        EQUIPSHAPES.Cylinder(open, new double[] { 0, 0, 0 }, new double[] { 10, 0, 0 }, 0.5, 12, false, true);
+
+        var openBoth = new EQUIPMESH();
+
+        EQUIPSHAPES.Cylinder(openBoth, new double[] { 0, 0, 0 }, new double[] { 10, 0, 0 }, 0.5, 12, false, false);
+
+        var openDuct = new EQUIPMESH();
+
+        EQUIPSHAPES.Along(openDuct, new double[] { 0, 0, 0 }, new double[] { 0, 10, 0 }, new double[] { 1, 0, 0 }, 2, 1, true, false);
+
+        Check("a joined end is left open (no disc on the fitting's face), the free end closed",
+            open.TriangleCount == 12 * 3 && openBoth.TriangleCount == 12 * 2 &&
+            openDuct.TriangleCount == 10 && Close(openDuct.Bounds()[4], 10));
+
         var nothing = new EQUIPMESH();
 
         EQUIPSHAPES.Cylinder(nothing, new double[] { 1, 1, 1 }, new double[] { 1, 1, 1 }, 0.5, 12);
@@ -1194,6 +1211,46 @@ internal static class Program
 
         Check("... every corner in view, and it fills the view (" + widest.ToString("0.00") + " of the way to an edge)",
             inView && widest > 0.85);
+
+        // Fit all fits the SHAPES: a long header and a branch, from a
+        // corner. Their box's corners stand well clear of them.
+        var header = new EQUIPMESH();
+
+        EQUIPSHAPES.Cylinder(header, new double[] { 100, 200, 5 }, new double[] { 140, 200, 5 }, 0.3, 14);
+        EQUIPSHAPES.Cylinder(header, new double[] { 110, 200, 5 }, new double[] { 110, 213, 5 }, 0.2, 14);
+
+        var byShape = new EQUIPCAMERA();
+        var byBox = new EQUIPCAMERA();
+
+        byShape.Fit(header.Points, 1.6);
+        byBox.Fit(header.Bounds(), 1.6);
+
+        double left = double.MaxValue, rightMost = double.MinValue, bottom = double.MaxValue, top = double.MinValue;
+        bool allIn = true;
+
+        for (int i = 0; i < header.PointCount; i++)
+        {
+            double[] p = { header.Points[i * 3], header.Points[i * 3 + 1], header.Points[i * 3 + 2] };
+
+            double sx, sy;
+
+            if (!byShape.Project(p, 1.6, out sx, out sy) || Math.Abs(sx) > 1 || Math.Abs(sy) > 1)
+                allIn = false;
+
+            left = Math.Min(left, sx);
+            rightMost = Math.Max(rightMost, sx);
+            bottom = Math.Min(bottom, sy);
+            top = Math.Max(top, sy);
+        }
+
+        // The tight way: its edge points 1 / Margin from an edge, and the
+        // other way round centred
+        double fill = Math.Max(rightMost - left, top - bottom) / 2;
+
+        Check("Fit all fits the shapes, not their box (" + fill.ToString("0.00") + " of the view; box fit " +
+              (byBox.Distance / byShape.Distance).ToString("0.00") + "x further back)",
+            allIn && fill > 0.88 && byShape.Distance < byBox.Distance * 0.9 &&
+            Math.Abs(left + rightMost) < 0.05 && Math.Abs(bottom + top) < 0.05);
 
         double before = eye.Distance;
 

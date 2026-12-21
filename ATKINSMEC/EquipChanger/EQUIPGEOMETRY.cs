@@ -265,9 +265,12 @@ namespace ATKINSMEC
             if (diameter <= 0)
                 diameter = Number(element, BuiltInParameter.RBS_CURVE_DIAMETER_PARAM);
 
+            bool capA = !Joined(curve, line.GetEndPoint(0));
+            bool capB = !Joined(curve, line.GetEndPoint(1));
+
             if (diameter > 0)
             {
-                EQUIPSHAPES.Cylinder(mesh, a, b, diameter / 2, 14);
+                EQUIPSHAPES.Cylinder(mesh, a, b, diameter / 2, 14, capA, capB);
 
                 return !mesh.Empty;
             }
@@ -278,9 +281,29 @@ namespace ATKINSMEC
             if (width <= 0 || height <= 0)
                 return false;
 
-            EQUIPSHAPES.Along(mesh, a, b, WidthWay(curve), width, height);
+            EQUIPSHAPES.Along(mesh, a, b, WidthWay(curve), width, height, capA, capB);
 
             return !mesh.Empty;
+        }
+
+        // Whether the end connector at this end is joined to something: a
+        // joined end is drawn open, its disc would lie on the fitting's face
+        private static bool Joined(MEPCurve curve, XYZ end)
+        {
+            try
+            {
+                foreach (Connector connector in curve.ConnectorManager.Connectors)
+                {
+                    if (connector.ConnectorType == ConnectorType.End &&
+                        connector.Origin.DistanceTo(end) < 0.01)
+                        return connector.IsConnected;
+                }
+            }
+            catch
+            {
+            }
+
+            return false;
         }
 
         // Which way a rectangular duct's width lies: its end connector's own

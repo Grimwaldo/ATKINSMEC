@@ -51,6 +51,13 @@ namespace ATKINSMEC
         private readonly Dictionary<long, string> _names = new Dictionary<long, string>();
         private readonly Dictionary<long, double[]> _boxes = new Dictionary<long, double[]>();
 
+        // A few of each shape's points (moved), for Fit all to fit the
+        // shapes and not their boxes
+        private readonly Dictionary<long, double[]> _samples = new Dictionary<long, double[]>();
+
+        // Points kept per shape for that
+        private const int SamplesPerShape = 160;
+
         // Model coordinates are thousands of feet from the origin; WPF
         // draws in single precision, so everything is moved near it first
         private double[] _origin;
@@ -94,8 +101,10 @@ namespace ATKINSMEC
         private static readonly Color AroundColour = Color.FromRgb(0xC9, 0xCE, 0xD4);
 
         // The surroundings SEE-THROUGH (first render on the user's PC: the
-        // duct over the pump branches hid both valves in every picture)
-        private static readonly Color GhostColour = Color.FromArgb(0x5C, 0xB4, 0xBB, 0xC4);
+        // duct over the pump branches hid both valves in every picture).
+        // Fainter after the second: the duct washed the valves behind it
+        // pale (orange read as tan).
+        private static readonly Color GhostColour = Color.FromArgb(0x48, 0xB4, 0xBB, 0xC4);
         private static readonly Color PickedColour = Color.FromRgb(0x4A, 0x7F, 0xE0);
         private static readonly Color SelectedColour = Color.FromRgb(0xF5, 0x9E, 0x0B);
         private static readonly Color ResizedColour = Color.FromRgb(0x3C, 0xA5, 0x4E);
@@ -178,7 +187,7 @@ namespace ATKINSMEC
 
             Loaded += delegate
             {
-                FitTo(_bounds);
+                FitAll();
 
                 // Everything picked to start with: one type for all of
                 // them is one click, as the old list was
@@ -224,10 +233,10 @@ namespace ATKINSMEC
                 Margin = new Thickness(10)
             };
 
-            tools.Children.Add(Tool("Fit all", "Everything drawn in view (or double-click the wheel)", delegate { FitTo(_bounds); }));
+            tools.Children.Add(Tool("Fit all", "Everything drawn in view (or double-click the wheel)", delegate { FitAll(); }));
             tools.Children.Add(Tool("Zoom to selected", "The items selected on the right", delegate { FitTo(SelectedBounds()); }));
-            tools.Children.Add(Tool("Top", "Look straight down", delegate { _eye.Top(); FitTo(_bounds); }));
-            tools.Children.Add(Tool("3D", "Look from a corner", delegate { _eye.Corner(); FitTo(_bounds); }));
+            tools.Children.Add(Tool("Top", "Look straight down", delegate { _eye.Top(); FitAll(); }));
+            tools.Children.Add(Tool("3D", "Look from a corner", delegate { _eye.Corner(); FitAll(); }));
 
             var ghost = new System.Windows.Controls.Primitives.ToggleButton
             {
@@ -491,6 +500,11 @@ namespace ATKINSMEC
             back.SetValue(Border.BackgroundProperty, Brushes.Transparent);
             back.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
 
+            // A white line under each row: two selected rows side by side
+            // read as one blue block (second render)
+            back.SetValue(Border.BorderBrushProperty, Brushes.White);
+            back.SetValue(Border.BorderThicknessProperty, new Thickness(0, 0, 0, 1));
+
             var content = new FrameworkElementFactory(typeof(ContentPresenter));
 
             content.SetValue(FrameworkElement.HorizontalAlignmentProperty,
@@ -580,6 +594,21 @@ namespace ATKINSMEC
 
             _boxes[mesh.Id] = moved;
             _bounds = EQUIPMESH.Union(_bounds, moved);
+
+            // Every point of a small shape, an even spread of a big one
+            int count = mesh.Points.Count / 3;
+            int step = Math.Max(1, (count + SamplesPerShape - 1) / SamplesPerShape);
+
+            var samples = new List<double>();
+
+            for (int i = 0; i < count; i += step)
+            {
+                samples.Add(mesh.Points[i * 3] - _origin[0]);
+                samples.Add(mesh.Points[i * 3 + 1] - _origin[1]);
+                samples.Add(mesh.Points[i * 3 + 2] - _origin[2]);
+            }
+
+            _samples[mesh.Id] = samples.ToArray();
         }
 
         private Material Paint(Color colour)
@@ -621,15 +650,19 @@ namespace ATKINSMEC
 
                 bool ghost = false;
 
-                if (selected.Contains(pair.Key))
+                EQUIPROLE role;
+
+                if (!_last.Roles.TryGetValue(pair.Key, out role))
+                    role = Is(pair.Key) ? EQUIPROLE.Picked : EQUIPROLE.Around;
+
+                // Can't change wins over selected (second render: the
+                // refused valve, selected, was drawn orange, so its colour
+                // never showed while it was being looked at); its row on
+                // the right still shows it selected
+                if (selected.Contains(pair.Key) && role != EQUIPROLE.Refused)
                     colour = SelectedColour;
                 else
                 {
-                    EQUIPROLE role;
-
-                    if (!_last.Roles.TryGetValue(pair.Key, out role))
-                        role = Is(pair.Key) ? EQUIPROLE.Picked : EQUIPROLE.Around;
-
                     ghost = role == EQUIPROLE.Around && _ghost;
 
                     colour = ghost ? GhostColour : ColourOf(role);
@@ -709,6 +742,30 @@ namespace ATKINSMEC
             _camera.FarPlaneDistance = _eye.Distance + EQUIPSHAPES.Length(_eye.Target) + radius * 2 + 50;
         }
 
+        // Everything drawn, fitted to the shapes themselves
+        private void FitAll()
+        {
+            if (_samples.Count == 0)
+            {
+                FitTo(_bounds);
+
+                return;
+            }
+
+            var points = new List<double>();
+
+            foreach (double[] samples in _samples.Values)
+                points.AddRange(samples);
+
+            double width = Math.Max(1, _surface.ActualWidth);
+            double height = Math.Max(1, _surface.ActualHeight);
+
+            _eye.Fit(points, width / height);
+
+            Place();
+        }
+
+        // A box in view (Zoom to selected: the items and some room round them)
         private void FitTo(double[] bounds)
         {
             if (bounds == null)
@@ -763,7 +820,7 @@ namespace ATKINSMEC
 
             if (e.ChangedButton == MouseButton.Middle && e.ClickCount == 2)
             {
-                FitTo(_bounds);
+                FitAll();
 
                 e.Handled = true;
 

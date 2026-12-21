@@ -397,8 +397,12 @@ namespace ATKINSMEC
     public static class EQUIPSHAPES
     {
         // A cylinder from a to b. Its sides share points, so it shades
-        // round; its two ends have their own, so they shade flat.
-        public static void Cylinder(EQUIPMESH mesh, double[] a, double[] b, double radius, int sides)
+        // round; its two ends have their own, so they shade flat. An end
+        // joined to something is left OPEN (second render: a pipe's end
+        // disc lies exactly on the fitting's face, and seen through, the
+        // two blended into a pale disc with spokes).
+        public static void Cylinder(EQUIPMESH mesh, double[] a, double[] b, double radius, int sides,
+            bool capA = true, bool capB = true)
         {
             double[] axis = Minus(b, a);
 
@@ -433,8 +437,11 @@ namespace ATKINSMEC
                 mesh.Triangle(bottom[i], top[j], top[i]);
             }
 
-            Cap(mesh, a, u, v, radius, sides, true);
-            Cap(mesh, b, u, v, radius, sides, false);
+            if (capA)
+                Cap(mesh, a, u, v, radius, sides, true);
+
+            if (capB)
+                Cap(mesh, b, u, v, radius, sides, false);
         }
 
         private static void Cap(EQUIPMESH mesh, double[] at, double[] u, double[] v, double radius, int sides, bool flip)
@@ -466,8 +473,10 @@ namespace ATKINSMEC
 
         // A box on the line a to b, width along "across", height square to
         // both: a rectangular duct. Each face has its own points, so it
-        // shades flat.
-        public static void Along(EQUIPMESH mesh, double[] a, double[] b, double[] across, double width, double height)
+        // shades flat. An end joined to something is left open, as a
+        // cylinder's.
+        public static void Along(EQUIPMESH mesh, double[] a, double[] b, double[] across, double width, double height,
+            bool capA = true, bool capB = true)
         {
             double[] axis = Minus(b, a);
 
@@ -507,7 +516,7 @@ namespace ATKINSMEC
                 corners[end * 4 + 3] = Plus(Plus(o, Scale(hw, -1)), hh);
             }
 
-            Hexahedron(mesh, corners);
+            Hexahedron(mesh, corners, capA, capB);
         }
 
         // An axis-aligned box: what an element with no shape to read is
@@ -529,10 +538,15 @@ namespace ATKINSMEC
         }
 
         // Six faces of four corners: 0-3 one end, 4-7 the other, same order
-        private static void Hexahedron(EQUIPMESH mesh, double[][] c)
+        // c[0..3] round one end, c[4..7] round the other
+        private static void Hexahedron(EQUIPMESH mesh, double[][] c, bool endA = true, bool endB = true)
         {
-            Quad(mesh, c[0], c[3], c[2], c[1]);
-            Quad(mesh, c[4], c[5], c[6], c[7]);
+            if (endA)
+                Quad(mesh, c[0], c[3], c[2], c[1]);
+
+            if (endB)
+                Quad(mesh, c[4], c[5], c[6], c[7]);
+
             Quad(mesh, c[0], c[1], c[5], c[4]);
             Quad(mesh, c[1], c[2], c[6], c[5]);
             Quad(mesh, c[2], c[3], c[7], c[6]);
@@ -723,6 +737,102 @@ namespace ATKINSMEC
 
         // Room round the edge of a fit
         public const double Margin = 1.08;
+
+        // Every point in view, as tight as the POINTS allow (second render:
+        // the eight corners of a long header's box, seen from a corner, stand
+        // well clear of the pipes, and the model filled 65 % of the view).
+        // Points are x, y, z after one another. The target moves to the
+        // middle of what the screen shows, worked out twice: in perspective
+        // the near end looks bigger.
+        public void Fit(IList<double> points, double aspect)
+        {
+            if (points == null || points.Count < 3)
+                return;
+
+            double[] right = Right();
+            double[] up = Up();
+            double[] look = Look();
+
+            double across = Math.Tan(FieldOfView * Math.PI / 360);
+            double upDown = Math.Tan(HalfHeightAngle(aspect));
+
+            // First guess: the middle of their box
+            var low = new[] { double.MaxValue, double.MaxValue, double.MaxValue };
+            var high = new[] { double.MinValue, double.MinValue, double.MinValue };
+
+            for (int i = 0; i + 2 < points.Count; i += 3)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    low[k] = Math.Min(low[k], points[i + k]);
+                    high[k] = Math.Max(high[k], points[i + k]);
+                }
+            }
+
+            Target = new[] { (low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2 };
+
+            double distance = Reach(points, right, up, look, across, upDown);
+
+            for (int pass = 0; pass < 2; pass++)
+            {
+                // Where they fall on screen from there, -1..1 at the edges
+                double left = double.MaxValue, rightMost = double.MinValue;
+                double bottom = double.MaxValue, top = double.MinValue;
+
+                for (int i = 0; i + 2 < points.Count; i += 3)
+                {
+                    double[] p = { points[i] - Target[0], points[i + 1] - Target[1], points[i + 2] - Target[2] };
+
+                    double depth = distance + EQUIPSHAPES.Dot(p, look);
+
+                    if (depth <= 1e-9)
+                        continue;
+
+                    double sx = EQUIPSHAPES.Dot(p, right) / (depth * across);
+                    double sy = EQUIPSHAPES.Dot(p, up) / (depth * upDown);
+
+                    left = Math.Min(left, sx);
+                    rightMost = Math.Max(rightMost, sx);
+                    bottom = Math.Min(bottom, sy);
+                    top = Math.Max(top, sy);
+                }
+
+                if (left > rightMost)
+                    break;
+
+                // Slide the target (at its own depth) to the middle of that
+                double shiftX = (left + rightMost) / 2 * distance * across;
+                double shiftY = (bottom + top) / 2 * distance * upDown;
+
+                Target = EQUIPSHAPES.Plus(Target,
+                    EQUIPSHAPES.Plus(EQUIPSHAPES.Scale(right, shiftX), EQUIPSHAPES.Scale(up, shiftY)));
+
+                distance = Reach(points, right, up, look, across, upDown);
+            }
+
+            Distance = distance * Margin;
+        }
+
+        // How far back the camera must stand for every point to be in view
+        private double Reach(IList<double> points, double[] right, double[] up, double[] look,
+            double across, double upDown)
+        {
+            double distance = 1.0;
+
+            for (int i = 0; i + 2 < points.Count; i += 3)
+            {
+                double[] p = { points[i] - Target[0], points[i + 1] - Target[1], points[i + 2] - Target[2] };
+
+                double x = Math.Abs(EQUIPSHAPES.Dot(p, right));
+                double y = Math.Abs(EQUIPSHAPES.Dot(p, up));
+                double z = EQUIPSHAPES.Dot(p, look);
+
+                distance = Math.Max(distance, x / across - z);
+                distance = Math.Max(distance, y / upDown - z);
+            }
+
+            return distance;
+        }
 
         // Where a model point lands on screen, -1..1 across and up (0, 0 =
         // the middle); false when it is behind the camera

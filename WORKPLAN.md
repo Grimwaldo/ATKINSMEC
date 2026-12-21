@@ -19,8 +19,11 @@ and walks of several sizes in the pipe flow. equiptest +38 checks (types
 per item, shapes, camera, lines of two sizes); 3 mutations caught (shared
 reducer always joins, a type given across families, the stop-at-a-changed
 -valve rule off). Builds 2022 / 2025 / 2027; EquipLab builds.
-`tests/equipviewpreview` renders it on made-up pipework (Windows only).
-**NEVER RUN IN REVIT.** Untried, to watch:
+`tests/equipviewpreview` renders it on made-up pipework (Windows only);
+rendered on the user's PC (1x, 1.5x, a 1280 x 690 laptop) and fixed
+twice: valves hidden behind a duct (surroundings see-through), legend,
+faint selected rows, framing (fits the shapes), the refused valve drawn
+orange while selected, end discs blending. **NEVER RUN IN REVIT.** Untried, to watch:
 - the preview callback opening (rolled-back) transactions while the WPF
   window is modal - should be fine inside the command, never tried;
 - reading the shapes: how long 1,500 elements take, families with no

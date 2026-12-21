@@ -101,9 +101,11 @@ namespace equipviewpreview
             var meshes = new List<EQUIPMESH>();
 
             // The header: 400 along X at 3 m, tees at 3 m and 8 m
-            meshes.Add(Pipe(101, "Pipes 101 - 400 mm", 0, 0, 10, 9.0, 0, 10, 400));
+            // (open where joined, as EQUIPGEOMETRY draws them; the two far
+            // ends closed)
+            meshes.Add(Pipe(101, "Pipes 101 - 400 mm", 0, 0, 10, 9.0, 0, 10, 400, true, false));
             meshes.Add(Pipe(102, "Pipes 102 - 400 mm", 11.0, 0, 10, 25.0, 0, 10, 400));
-            meshes.Add(Pipe(103, "Pipes 103 - 400 mm", 27.0, 0, 10, 40, 0, 10, 400));
+            meshes.Add(Pipe(103, "Pipes 103 - 400 mm", 27.0, 0, 10, 40, 0, 10, 400, false, true));
             meshes.Add(Tee(201, "Pipe Fittings 201 - Tee", 10, 0, 10, 400));
             meshes.Add(Tee(202, "Pipe Fittings 202 - Tee", 26, 0, 10, 400));
 
@@ -213,11 +215,11 @@ namespace equipviewpreview
         }
 
         private static EQUIPMESH Pipe(long id, string name, double x0, double y0, double z0,
-            double x1, double y1, double z1, double mm)
+            double x1, double y1, double z1, double mm, bool capA = false, bool capB = false)
         {
             var mesh = new EQUIPMESH { Id = id, Name = name };
 
-            EQUIPSHAPES.Cylinder(mesh, new[] { x0, y0, z0 }, new[] { x1, y1, z1 }, mm * Mm / 2, 14);
+            EQUIPSHAPES.Cylinder(mesh, new[] { x0, y0, z0 }, new[] { x1, y1, z1 }, mm * Mm / 2, 14, capA, capB);
 
             return mesh;
         }

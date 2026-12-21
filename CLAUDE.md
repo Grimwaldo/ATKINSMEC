@@ -1077,8 +1077,14 @@ fit; Fit all / Zoom to selected / Top / 3D. Each type chosen calls the
 command's PREVIEW callback (reads only, in the command's API context -
 the window is modal) and colours the plan: picked blue, selected orange,
 follows the new size green, other valve to its own type purple, stops
-red, not changed dark red; the summary says it, OK only when something
-changes. **The window IS the confirm.** `EQUIPSCENE` (Revit- and WPF-free,
+red, not changed dark slate (wins over selected); the summary says it,
+OK only when something changes. **The window IS the confirm.** The
+surroundings are SEE-THROUGH (toggle, on; a duct overhead hid the valves
+in the first render), drawn after everything solid, and a click goes
+through them to a picked item. A joined pipe / duct end is drawn OPEN
+(its disc on the fitting's face blended into spokes). Fit all fits the
+shapes' points (`EQUIPCAMERA.Fit(points)`, re-centred on screen), not
+their box. `EQUIPSCENE` (Revit- and WPF-free,
 equiptest): `EQUIPMESH`, `EQUIPITEM`, `EQUIPCHOICE`, `EQUIPPREVIEW`
 (roles ranked: refused > picked > swapped > resized > stop),
 `EQUIPCHOOSE`, `EQUIPSHAPES`, `EQUIPCAMERA` (WPF's FieldOfView is
