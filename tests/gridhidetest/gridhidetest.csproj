@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SHEET QA, Grids tab: which of a linked model's worksets may be
+       closed to hide its grids - the REAL QAGRIDHIDE compiled in. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>gridhidetest</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="..\..\ATKINSMEC\SheetQA\QAGRIDHIDE.cs" />
+  </ItemGroup>
+
+</Project>
