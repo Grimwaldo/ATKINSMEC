@@ -18,6 +18,21 @@ namespace ATKINSMEC
     // Called from EQUIPCommand once the picks are all pipe accessories.
     public static class EQUIPPIPECOMMAND
     {
+        // What a set of choices plans: the lines, every piece read for them
+        // (each size's walk reads its own), and the picked items that cannot
+        // be planned at all
+        private class Planned
+        {
+            public List<EQUIPPIPELINE> Lines = new List<EQUIPPIPELINE>();
+
+            public Dictionary<long, EQUIPPIECE> Pieces = new Dictionary<long, EQUIPPIECE>();
+
+            // Picked items whose type has no one size: item id -> why
+            public Dictionary<long, string> Unsized = new Dictionary<long, string>();
+
+            public string Trouble;
+        }
+
         public static Result Run(UIApplication app, UIDocument uiDoc, List<long> picked)
         {
             Document doc = uiDoc.Document;
@@ -28,7 +43,6 @@ namespace ATKINSMEC
 
             // Each family picked, and the first of its instances
             var firstOf = new Dictionary<long, FamilyInstance>();
-            var current = new HashSet<long>();
 
             foreach (long id in picked)
             {
@@ -36,8 +50,6 @@ namespace ATKINSMEC
 
                 if (instance == null || instance.Symbol == null)
                     continue;
-
-                current.Add(instance.Symbol.Id.ToValue());
 
                 long family = EQUIPPIPEREAD.FamilyOf(instance.Symbol);
 
@@ -60,8 +72,28 @@ namespace ATKINSMEC
             if (trouble != null)
                 return Stop("The types could not be read: " + trouble);
 
-            // ---- which type -----------------------------------------------
-            var rows = new List<EQUIPPICK.Row>();
+            // ---- the picked items and the types they can take ------------
+            var items = new List<EQUIPITEM>();
+
+            foreach (long id in picked)
+            {
+                var instance = doc.GetElement(REVITCOMPAT.NewId(id)) as FamilyInstance;
+
+                if (instance == null || instance.Symbol == null)
+                    continue;
+
+                items.Add(new EQUIPITEM
+                {
+                    Id = id,
+                    Name = EQUIPPIPEREAD.Label(instance),
+                    FamilyId = EQUIPPIPEREAD.FamilyOf(instance.Symbol),
+                    Family = instance.Symbol.Family == null ? string.Empty : instance.Symbol.Family.Name,
+                    TypeId = instance.Symbol.Id.ToValue(),
+                    TypeName = instance.Symbol.Name
+                });
+            }
+
+            var choices = new List<EQUIPCHOICE>();
 
             foreach (FamilySymbol symbol in EQUIPTYPES.For(doc, picked, false))
             {
@@ -69,77 +101,75 @@ namespace ATKINSMEC
 
                 sizes.TryGetValue(symbol.Id.ToValue(), out size);
 
-                rows.Add(new EQUIPPICK.Row
+                choices.Add(new EQUIPCHOICE
                 {
                     Id = symbol.Id.ToValue(),
-                    Label = (firstOf.Count > 1 ? EQUIPTYPES.Label(symbol) : symbol.Name) +
-                            (size > 0 ? "   -   " + EQUIPPIPEPLAN.Mm(size) + " mm" : string.Empty),
-                    Current = current.Contains(symbol.Id.ToValue())
+                    FamilyId = EQUIPPIPEREAD.FamilyOf(symbol),
+                    Family = symbol.Family == null ? string.Empty : symbol.Family.Name,
+                    Name = symbol.Name,
+                    Size = size > 0 ? EQUIPPIPEPLAN.Mm(size) + " mm" : "sizes differ"
                 });
             }
 
-            string said = (picked.Count == 1
+            string said = (items.Count == 1
                               ? "1 pipe accessory picked"
-                              : picked.Count + " pipe accessories picked" +
+                              : items.Count + " pipe accessories picked" +
                                 (firstOf.Count > 1 ? ", " + firstOf.Count + " families" : string.Empty)) +
-                          ". Change to (the pipes on them follow its size):";
+                          ". The pipes on each follow its new type's size.";
 
-            long chosen;
+            // ---- the window: each item its own type ----------------------
+            Func<Dictionary<long, long>, Planned> plan =
+                wanted => PlanFor(doc, reader, sizes, wanted);
 
-            using (var window = new EQUIPPICK(said, rows))
+            var drawn = new HashSet<long>();
+
+            Func<List<EQUIPITEM>, EQUIPPREVIEW> preview = delegate (List<EQUIPITEM> now)
             {
-                if (window.ShowDialog(new EQUIPOWNER(app.MainWindowHandle)) !=
-                    System.Windows.Forms.DialogResult.OK)
-                    return Result.Cancelled;
+                Dictionary<long, long> wanted = EQUIPCHOOSE.Wanted(now);
 
-                chosen = window.Chosen;
+                Planned planned = plan(wanted);
+
+                return Preview(doc, planned, wanted, drawn);
+            };
+
+            bool viewed;
+
+            Dictionary<long, long> chosen = EQUIPASK.Ask(
+                app, doc, said, items, choices, picked, drawn, preview, true, out viewed);
+
+            if (chosen == null || chosen.Count == 0)
+            {
+                EQUIPLOG.Say("Cancelled in the window");
+                EQUIPLOG.Save();
+
+                return Result.Cancelled;
             }
 
-            var type = doc.GetElement(REVITCOMPAT.NewId(chosen)) as FamilySymbol;
-
-            if (type == null)
-                return Result.Cancelled;
-
-            double wanted;
-
-            if (!sizes.TryGetValue(chosen, out wanted) || wanted <= 0)
-                return Stop(type.Name + " has connections of different sizes, or will not " +
-                            "say its size, so there is no one size for the pipes. Pick another type.");
-
-            EQUIPLOG.Say("Chosen: " + EQUIPTYPES.Label(type) + " = " + EQUIPPIPEPLAN.Mm(wanted) + " mm");
-
-            // The chosen type's family first: those are the ones asked for
-            long chosenFamily = EQUIPPIPEREAD.FamilyOf(type);
-
-            var seeds = picked
-                .OrderBy(id =>
-                {
-                    var instance = doc.GetElement(REVITCOMPAT.NewId(id)) as FamilyInstance;
-
-                    return instance != null &&
-                           EQUIPPIPEREAD.FamilyOf(instance.Symbol) == chosenFamily ? 0 : 1;
-                })
-                .ToList();
-
-            // ---- where it spreads: read with types tried on, rolled back --
-            List<EQUIPPIPELINE> lines = null;
-
-            trouble = Trying(doc, "Plan the resize", delegate
+            foreach (KeyValuePair<long, long> pair in chosen)
             {
-                reader.Ask(wanted, type, picked);
+                EQUIPITEM item = items.Find(i => i.Id == pair.Key);
+                EQUIPCHOICE choice = EQUIPCHOOSE.Find(choices, pair.Value);
 
-                lines = EQUIPPIPEPLAN.Plan(seeds, reader.Read, wanted);
-            });
+                EQUIPLOG.Say("Chosen: " + (item == null ? pair.Key.ToString() : item.Name) + " -> " +
+                             (choice == null ? pair.Value.ToString() : choice.Label(true) + " = " + choice.Size));
+            }
 
-            if (trouble != null || lines == null)
-                return Stop("The pipework could not be read: " + trouble);
+            // ---- the plan for what was chosen ----------------------------
+            Planned final = plan(chosen);
 
-            EQUIPPIPECHANGE.Routing(doc, lines);
+            if (final.Trouble != null)
+                return Stop("The pipework could not be read: " + final.Trouble);
 
-            // ---- ask first, with everything it would touch selected -------
+            Func<long, EQUIPPIECE> read = id =>
+            {
+                EQUIPPIECE piece;
+
+                return final.Pieces.TryGetValue(id, out piece) ? piece : reader.Read(id);
+            };
+
             var touch = new List<ElementId>();
 
-            foreach (EQUIPPIPELINE line in lines)
+            foreach (EQUIPPIPELINE line in final.Lines)
             {
                 if (line.Refused)
                     continue;
@@ -150,48 +180,53 @@ namespace ATKINSMEC
 
             if (touch.Count == 0)
             {
-                Refused(lines, reader, wanted);
+                Refused(final, read, items);
 
                 EQUIPLOG.Save();
 
                 return Result.Cancelled;
             }
 
-            try
+            // The simple list (the 3D window would not open) has no picture
+            // of it: ask first, with everything it would touch selected
+            if (!viewed)
             {
-                uiDoc.Selection.SetElementIds(touch);
-                uiDoc.RefreshActiveView();
-            }
-            catch
-            {
-            }
-
-            if (!Confirm(lines, reader, wanted))
-            {
-                EQUIPLOG.Say("Cancelled at the confirm");
-                EQUIPLOG.Save();
-
                 try
                 {
-                    uiDoc.Selection.SetElementIds(picked.Select(id => REVITCOMPAT.NewId(id)).ToList());
+                    uiDoc.Selection.SetElementIds(touch);
+                    uiDoc.RefreshActiveView();
                 }
                 catch
                 {
                 }
 
-                return Result.Cancelled;
+                if (!Confirm(final, read, items))
+                {
+                    EQUIPLOG.Say("Cancelled at the confirm");
+                    EQUIPLOG.Save();
+
+                    try
+                    {
+                        uiDoc.Selection.SetElementIds(picked.Select(id => REVITCOMPAT.NewId(id)).ToList());
+                    }
+                    catch
+                    {
+                    }
+
+                    return Result.Cancelled;
+                }
             }
 
             // ---- doing it ------------------------------------------------
             QACHWLOG.Start("Equipment Changer - pipe accessories");
 
-            EQUIPPIPECHANGE.Result result = EQUIPPIPECHANGE.Run(doc, lines, reader.Read);
+            EQUIPPIPECHANGE.Result result = EQUIPPIPECHANGE.Run(doc, final.Lines, read);
 
             EQUIPLOG.Head("What the pipe and fitting resize said (SHEET QA's CHW code)");
             EQUIPLOG.Say(QACHWLOG.Text);
             EQUIPLOG.Save();
 
-            Report(result, wanted);
+            Report(result, final, items);
 
             try
             {
@@ -217,6 +252,220 @@ namespace ATKINSMEC
             }
 
             return Result.Succeeded;
+        }
+
+        // ==================================================
+        // Planning: one walk per size, then the lines that meet joined
+        // ==================================================
+
+        private static Planned PlanFor(
+            Document doc,
+            EQUIPPIPEREAD reader,
+            Dictionary<long, double> sizes,
+            Dictionary<long, long> wanted)
+        {
+            var planned = new Planned();
+
+            if (wanted == null || wanted.Count == 0)
+                return planned;
+
+            var symbols = new Dictionary<long, FamilySymbol>();
+
+            // Seeds by size, the chosen type's
+            var bySize = new List<KeyValuePair<double, List<long>>>();
+
+            foreach (KeyValuePair<long, long> pair in wanted)
+            {
+                var type = doc.GetElement(REVITCOMPAT.NewId(pair.Value)) as FamilySymbol;
+
+                if (type == null)
+                {
+                    planned.Unsized[pair.Key] = "its new type could not be found";
+
+                    continue;
+                }
+
+                double size;
+
+                if (!sizes.TryGetValue(pair.Value, out size) || size <= 0)
+                {
+                    planned.Unsized[pair.Key] = type.Name + " has connections of different sizes, " +
+                                                "so there is no one size for the pipes";
+
+                    continue;
+                }
+
+                symbols[pair.Key] = type;
+
+                int at = bySize.FindIndex(p => Math.Abs(p.Key - size) <= EQUIPPIPEPLAN.Tolerance);
+
+                if (at < 0)
+                    bySize.Add(new KeyValuePair<double, List<long>>(size, new List<long> { pair.Key }));
+                else
+                    bySize[at].Value.Add(pair.Key);
+            }
+
+            var lines = new List<EQUIPPIPELINE>();
+
+            planned.Trouble = Trying(doc, "Plan the resize", delegate
+            {
+                foreach (KeyValuePair<double, List<long>> group in bySize)
+                {
+                    reader.Ask(group.Key, symbols);
+
+                    lines.AddRange(EQUIPPIPEPLAN.Plan(group.Value, reader.Read, group.Key));
+
+                    reader.CopyTo(planned.Pieces);
+                }
+            });
+
+            if (planned.Trouble != null)
+                return planned;
+
+            planned.Lines = EQUIPPIPEPLAN.Merge(lines);
+
+            EQUIPPIPECHANGE.Routing(doc, planned.Lines);
+
+            return planned;
+        }
+
+        // What the window colours and says for a plan
+        private static EQUIPPREVIEW Preview(
+            Document doc, Planned planned, Dictionary<long, long> wanted, HashSet<long> drawn)
+        {
+            var preview = new EQUIPPREVIEW();
+
+            if (planned.Trouble != null)
+            {
+                preview.Trouble = planned.Trouble;
+
+                return preview;
+            }
+
+            Func<long, EQUIPPIECE> read = id =>
+            {
+                EQUIPPIECE piece;
+
+                return planned.Pieces.TryGetValue(id, out piece) ? piece : null;
+            };
+
+            var reach = new List<long>();
+
+            int accessories = 0, pipes = 0, fittings = 0;
+
+            var sizesAsked = new HashSet<string>();
+
+            foreach (EQUIPPIPELINE line in planned.Lines)
+            {
+                string name = EQUIPPIPECHANGE.Called(line, read);
+
+                if (line.Refused)
+                {
+                    foreach (long id in line.Seeds)
+                        preview.Set(id, EQUIPROLE.Refused);
+
+                    preview.Lines.Add(name + ": NOT changed - " + line.Why + ".");
+
+                    continue;
+                }
+
+                sizesAsked.Add(EQUIPPIPEPLAN.Mm(line.Size));
+
+                foreach (long id in line.Pipes.Concat(line.Fittings))
+                {
+                    preview.Set(id, EQUIPROLE.Resized);
+                    reach.Add(id);
+                }
+
+                foreach (long id in line.Accessories)
+                {
+                    reach.Add(id);
+
+                    if (wanted.ContainsKey(id))
+                    {
+                        preview.Set(id, EQUIPROLE.Picked);
+
+                        continue;
+                    }
+
+                    EQUIPPIECE piece = read(id);
+
+                    if (piece != null && (piece.Takes == EQUIPTAKE.Type || piece.Takes == EQUIPTAKE.Connector))
+                        preview.Set(id, EQUIPROLE.Swapped);
+                }
+
+                foreach (EQUIPPIPESTOP stop in line.Stops)
+                {
+                    if (stop.AtId == 0 || line.Changes(stop.AtId))
+                        continue;
+
+                    preview.Set(stop.AtId, EQUIPROLE.Stop);
+                    reach.Add(stop.AtId);
+                }
+
+                accessories += line.Accessories.Count(id => Changing(read(id), wanted));
+                pipes += line.Pipes.Count;
+                fittings += line.Fittings.Count;
+
+                var stops = line.Stops
+                    .Select(s => Short(s))
+                    .Distinct()
+                    .ToList();
+
+                preview.Lines.Add(name + " (" + EQUIPPIPEPLAN.Mm(line.Size) + " mm): " +
+                                  Plural(line.Pipes.Count, "pipe", "pipes") +
+                                  (line.Accessories.Count > 1
+                                      ? ", " + Plural(line.Accessories.Count, "accessory", "accessories")
+                                      : string.Empty) +
+                                  (stops.Count == 0 ? string.Empty : "; stops at " + string.Join(", ", stops)) +
+                                  ".");
+
+                foreach (long id in line.Accessories)
+                {
+                    EQUIPPIECE piece = read(id);
+
+                    if (piece != null && !wanted.ContainsKey(id) && Changing(piece, wanted))
+                        preview.Lines.Add("   " + piece.Name + ": " + Change(piece));
+                }
+
+                foreach (string note in line.Notes)
+                    preview.Lines.Add("   " + note);
+
+                preview.CanRun = true;
+            }
+
+            foreach (KeyValuePair<long, string> pair in planned.Unsized)
+            {
+                preview.Set(pair.Key, EQUIPROLE.Refused);
+
+                preview.Lines.Add(EQUIPPIPEREAD.Label(doc.GetElement(REVITCOMPAT.NewId(pair.Key))) +
+                                  ": NOT changed - " + pair.Value + ".");
+            }
+
+            if (preview.CanRun)
+                preview.Headline = "Change " + Plural(accessories, "accessory", "accessories") + ", " +
+                                   Plural(pipes, "pipe", "pipes") + " and " +
+                                   Plural(fittings, "fitting", "fittings") +
+                                   (sizesAsked.Count == 1 ? " to " + sizesAsked.First() + " mm" : string.Empty);
+            else if (wanted.Count > 0)
+                preview.Headline = "Nothing can be changed as chosen";
+
+            try
+            {
+                preview.More = EQUIPGEOMETRY.More(doc, reach, drawn);
+            }
+            catch
+            {
+            }
+
+            return preview;
+        }
+
+        private static bool Changing(EQUIPPIECE piece, Dictionary<long, long> wanted)
+        {
+            return piece != null &&
+                   (wanted.ContainsKey(piece.Id) ||
+                    piece.Takes == EQUIPTAKE.Type || piece.Takes == EQUIPTAKE.Connector);
         }
 
         // A transaction that is ALWAYS rolled back: trying types on to read
@@ -261,11 +510,13 @@ namespace ATKINSMEC
         // Before: what it will do
         // ==================================================
 
-        private static bool Confirm(List<EQUIPPIPELINE> lines, EQUIPPIPEREAD reader, double size)
+        private static bool Confirm(Planned planned, Func<long, EQUIPPIECE> read, List<EQUIPITEM> items)
         {
             int accessories = 0, pipes = 0, fittings = 0;
 
-            foreach (EQUIPPIPELINE line in lines)
+            var sizes = new HashSet<string>();
+
+            foreach (EQUIPPIPELINE line in planned.Lines)
             {
                 if (line.Refused)
                     continue;
@@ -273,21 +524,23 @@ namespace ATKINSMEC
                 accessories += line.Accessories.Count;
                 pipes += line.Pipes.Count;
                 fittings += line.Fittings.Count;
+
+                sizes.Add(EQUIPPIPEPLAN.Mm(line.Size));
             }
 
             var dialog = new Autodesk.Revit.UI.TaskDialog("Equipment Changer");
 
-            dialog.MainInstruction = "Change to " + EQUIPPIPEPLAN.Mm(size) + " mm: " +
-                                     accessories + " accessor" + (accessories == 1 ? "y" : "ies") + ", " +
-                                     pipes + " pipe" + (pipes == 1 ? "" : "s") + ", " +
-                                     fittings + " fitting" + (fittings == 1 ? "" : "s") + "?";
+            dialog.MainInstruction = "Change " + Plural(accessories, "accessory", "accessories") + ", " +
+                                     Plural(pipes, "pipe", "pipes") + ", " +
+                                     Plural(fittings, "fitting", "fittings") +
+                                     (sizes.Count == 1 ? " to " + sizes.First() + " mm" : string.Empty) + "?";
 
             var content = new StringBuilder();
             var detail = new StringBuilder();
 
-            foreach (EQUIPPIPELINE line in lines)
+            foreach (EQUIPPIPELINE line in planned.Lines)
             {
-                string name = EQUIPPIPECHANGE.Called(line, reader.Read);
+                string name = EQUIPPIPECHANGE.Called(line, read);
 
                 if (line.Refused)
                 {
@@ -301,7 +554,7 @@ namespace ATKINSMEC
                     .Distinct()
                     .ToList();
 
-                content.AppendLine(name + ": " +
+                content.AppendLine(name + " (" + EQUIPPIPEPLAN.Mm(line.Size) + " mm): " +
                                    Plural(line.Accessories.Count, "accessory", "accessories") + ", " +
                                    Plural(line.Pipes.Count, "pipe", "pipes") +
                                    (stops.Count == 0 ? string.Empty : "; stops at " + string.Join(", ", stops)) +
@@ -311,7 +564,7 @@ namespace ATKINSMEC
 
                 foreach (long id in line.Accessories)
                 {
-                    EQUIPPIECE piece = reader.Read(id);
+                    EQUIPPIECE piece = read(id);
 
                     if (piece == null)
                         continue;
@@ -327,6 +580,9 @@ namespace ATKINSMEC
                     detail.AppendLine("   " + note);
             }
 
+            foreach (KeyValuePair<long, string> pair in planned.Unsized)
+                content.AppendLine(NameOf(items, pair.Key) + ": NOT changed - " + pair.Value + ".");
+
             dialog.MainContent = content.ToString().TrimEnd();
 
             if (detail.Length > 0)
@@ -341,19 +597,22 @@ namespace ATKINSMEC
         }
 
         // Nothing at all can change: say why
-        private static void Refused(List<EQUIPPIPELINE> lines, EQUIPPIPEREAD reader, double size)
+        private static void Refused(Planned planned, Func<long, EQUIPPIECE> read, List<EQUIPITEM> items)
         {
             var dialog = new Autodesk.Revit.UI.TaskDialog("Equipment Changer");
 
-            dialog.MainInstruction = "Nothing can be changed to " + EQUIPPIPEPLAN.Mm(size) + " mm";
+            dialog.MainInstruction = "Nothing can be changed as chosen";
 
             var content = new StringBuilder();
 
-            foreach (EQUIPPIPELINE line in lines)
+            foreach (EQUIPPIPELINE line in planned.Lines)
             {
-                content.AppendLine(EQUIPPIPECHANGE.Called(line, reader.Read) + ": " +
+                content.AppendLine(EQUIPPIPECHANGE.Called(line, read) + ": " +
                                    (line.Refused ? line.Why : "nothing on it to change") + ".");
             }
+
+            foreach (KeyValuePair<long, string> pair in planned.Unsized)
+                content.AppendLine(NameOf(items, pair.Key) + ": " + pair.Value + ".");
 
             dialog.MainContent = content.ToString().TrimEnd();
 
@@ -366,13 +625,22 @@ namespace ATKINSMEC
         // After: what happened, read back from the model
         // ==================================================
 
-        private static void Report(EQUIPPIPECHANGE.Result result, double size)
+        private static void Report(EQUIPPIPECHANGE.Result result, Planned planned, List<EQUIPITEM> items)
         {
             var dialog = new Autodesk.Revit.UI.TaskDialog("Equipment Changer");
 
+            var sizes = new HashSet<string>();
+
+            foreach (EQUIPPIPECHANGE.Outcome o in result.Lines)
+            {
+                if (o.Changed)
+                    sizes.Add(EQUIPPIPEPLAN.Mm(o.Line.Size));
+            }
+
             dialog.MainInstruction = result.Changed == 0
                 ? "Nothing was changed"
-                : result.Changed + " changed to " + EQUIPPIPEPLAN.Mm(size) + " mm" +
+                : result.Changed + " changed" +
+                  (sizes.Count == 1 ? " to " + sizes.First() + " mm" : string.Empty) +
                   (result.Open > 0 ? " - " + result.Open + " with a joint to check by hand" : string.Empty);
 
             var content = new StringBuilder();
@@ -387,9 +655,11 @@ namespace ATKINSMEC
                     continue;
                 }
 
+                string size = EQUIPPIPEPLAN.Mm(o.Line.Size);
+
                 detail.AppendLine(o.Name + ": " + o.Accessories + " of " + o.Line.Accessories.Count +
                                   " accessories and " + o.Pipes + " of " + o.Line.Pipes.Count +
-                                  " pipes are " + EQUIPPIPEPLAN.Mm(size) + " mm" +
+                                  " pipes are " + size + " mm" +
                                   (o.Reducers > 0 ? ", " + o.Reducers + " reducer(s) put in" : string.Empty));
 
                 foreach (string line in o.LeftOpen)
@@ -399,6 +669,9 @@ namespace ATKINSMEC
                     detail.AppendLine("   " + line);
             }
 
+            foreach (KeyValuePair<long, string> pair in planned.Unsized)
+                content.AppendLine(NameOf(items, pair.Key) + ": NOT changed - " + pair.Value + ".");
+
             dialog.MainContent = content.ToString().TrimEnd();
 
             if (detail.Length > 0)
@@ -407,6 +680,13 @@ namespace ATKINSMEC
             dialog.FooterText = "Every step is in " + EQUIPLOG.Where;
 
             dialog.Show();
+        }
+
+        private static string NameOf(List<EQUIPITEM> items, long id)
+        {
+            EQUIPITEM item = items.Find(i => i.Id == id);
+
+            return item == null ? id.ToString() : item.Name;
         }
 
         // ==================================================

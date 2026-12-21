@@ -13,6 +13,7 @@
     <Compile Include="..\..\ATKINSMEC\EquipChanger\EQUIPSTOP.cs" />
     <Compile Include="..\..\ATKINSMEC\EquipChanger\EQUIPREACH.cs" />
     <Compile Include="..\..\ATKINSMEC\EquipChanger\EQUIPPIPEPLAN.cs" />
+    <Compile Include="..\..\ATKINSMEC\EquipChanger\EQUIPSCENE.cs" />
   </ItemGroup>
 
 </Project>

@@ -910,6 +910,334 @@ internal static class Program
             EQUIPMATCH.Rank(Flow, Back) < 0);
     }
 
+    // Each item its own type (the 3D window, 2026-12-21): walks of two
+    // sizes, planned apart and then joined
+    private static void TwoSizes()
+    {
+        Console.WriteLine();
+        Console.WriteLine("Each item its own type: lines of two sizes");
+        Console.WriteLine();
+
+        // valve 1 = 250 pipe 2 = reducer 3 (250 x 200) = 200 pipe 4 =
+        // valve 5. Valve 1 to 300, valve 5 to 250: each drives the reducer
+        // from its own side, so they stay two lines
+        {
+            var n = new Net();
+
+            n.Valve(1, 250, EQUIPTAKE.Type);
+            n.Pipe(2, 250);
+
+            EQUIPPIECE reducer = n.Add(3, EQUIPPIECE.Sort.Fitting, 250, 2, "Transition");
+            reducer.Ends[1].Diameter = M(200);
+
+            n.Pipe(4, 200);
+            n.Valve(5, 200, EQUIPTAKE.Type);
+
+            n.Join(1, 2, 2, 1);
+            n.Join(2, 2, 3, 1);
+            n.Join(3, 2, 4, 1);
+            n.Join(4, 2, 5, 1);
+
+            var lines = n.Plan(300, 1);
+            lines.AddRange(n.Plan(250, 5));
+
+            var merged = EQUIPPIPEPLAN.Merge(lines);
+
+            Check("two sizes meeting at a reducer both drive stay two lines",
+                merged.Count == 2 && !merged[0].Refused && !merged[1].Refused);
+
+            Check("... and each drives the reducer from its own side",
+                merged.TrueForAll(l => l.Fittings.Contains(3) && StopAt(l, 3) != null && StopAt(l, 3).Driven));
+        }
+
+        // valve 1 = pipe 2 = pipe 3 = valve 4, both picked, 300 and 250:
+        // one stretch, two sizes - refused, nothing changes
+        {
+            var n = new Net();
+
+            n.Valve(1, 250, EQUIPTAKE.Type);
+            n.Pipe(2, 250);
+            n.Add(3, EQUIPPIECE.Sort.Fitting, 250, 2, "Elbow");
+            n.Valve(4, 250, EQUIPTAKE.Type);
+
+            n.Join(1, 2, 2, 1);
+            n.Join(2, 2, 3, 1);
+            n.Join(3, 2, 4, 1);
+
+            var lines = n.Plan(300, 1);
+            lines.AddRange(n.Plan(250, 4));
+
+            var merged = EQUIPPIPEPLAN.Merge(lines);
+
+            Check("two sizes on one stretch are one line, refused",
+                merged.Count == 1 && merged[0].Refused && merged[0].Why.Contains("two sizes"));
+        }
+
+        // valve 1 (to 300) = 250 pipe 2 = valve 3 with no 300 type = 200
+        // pipe 4 = valve 5 (to 250, and valve 3 has a 250): the 300 line
+        // stops at valve 3 while the 250 line swaps it (and stops at pipe
+        // 2, already 250) - no piece in common, still joined and refused
+        {
+            var a = new Net();
+
+            a.Valve(1, 250, EQUIPTAKE.Type);
+            a.Pipe(2, 250);
+            a.Valve(3, 200, EQUIPTAKE.Cannot);
+            a.Pipe(4, 200);
+            a.Valve(5, 200, EQUIPTAKE.Type);
+
+            a.Join(1, 2, 2, 1);
+            a.Join(2, 2, 3, 1);
+            a.Join(3, 2, 4, 1);
+            a.Join(4, 2, 5, 1);
+
+            var lines = a.Plan(300, 1);
+
+            // At 250 valve 3 has a type
+            a.Pieces[3].Takes = EQUIPTAKE.Type;
+
+            lines.AddRange(a.Plan(250, 5));
+
+            Check("(the two walks share no piece)",
+                lines.Count == 2 &&
+                !lines[0].Changes(4) && !lines[0].Changes(3) && !lines[1].Changes(2) && !lines[1].Changes(1));
+
+            var merged = EQUIPPIPEPLAN.Merge(lines);
+
+            Check("a line stopping at a valve the other size changes is joined and refused",
+                merged.Count == 1 && merged[0].Refused);
+        }
+
+        // Same size, same reducer from both sides: one line, as before
+        {
+            var n = new Net();
+
+            n.Valve(1, 250, EQUIPTAKE.Type);
+            n.Pipe(2, 250);
+
+            EQUIPPIECE reducer = n.Add(3, EQUIPPIECE.Sort.Fitting, 250, 2, "Transition");
+            reducer.Ends[1].Diameter = M(200);
+
+            n.Pipe(4, 200);
+            n.Valve(5, 200, EQUIPTAKE.Type);
+
+            n.Join(1, 2, 2, 1);
+            n.Join(2, 2, 3, 1);
+            n.Join(3, 2, 4, 1);
+            n.Join(4, 2, 5, 1);
+
+            var lines = n.Plan(300, 1);
+            lines.AddRange(n.Plan(300, 5));
+
+            var merged = EQUIPPIPEPLAN.Merge(lines);
+
+            Check("one size from both sides of a reducer is still one line",
+                merged.Count == 1 && !merged[0].Refused);
+        }
+    }
+
+    // The 3D window's Revit-free parts: types per item, shapes, camera
+    private static void Window()
+    {
+        Console.WriteLine();
+        Console.WriteLine("The 3D window: types per item, shapes, camera");
+        Console.WriteLine();
+
+        var fcu1 = new EQUIPITEM { Id = 1, Name = "FCU-01", FamilyId = 10, Family = "FCU", TypeId = 100, TypeName = "CW-10" };
+        var fcu2 = new EQUIPITEM { Id = 2, Name = "FCU-02", FamilyId = 10, Family = "FCU", TypeId = 100, TypeName = "CW-10" };
+        var valve = new EQUIPITEM { Id = 3, Name = "BV-01", FamilyId = 20, Family = "Valve", TypeId = 200, TypeName = "BV 250" };
+
+        var all = new System.Collections.Generic.List<EQUIPCHOICE>
+        {
+            new EQUIPCHOICE { Id = 100, FamilyId = 10, Family = "FCU", Name = "CW-10" },
+            new EQUIPCHOICE { Id = 101, FamilyId = 10, Family = "FCU", Name = "CW-12" },
+            new EQUIPCHOICE { Id = 201, FamilyId = 20, Family = "Valve", Name = "BV 1000", Size = "1000 mm" },
+            new EQUIPCHOICE { Id = 200, FamilyId = 20, Family = "Valve", Name = "BV 250", Size = "250 mm" },
+            new EQUIPCHOICE { Id = 202, FamilyId = 20, Family = "Valve", Name = "BV 300", Size = "300 mm" },
+            new EQUIPCHOICE { Id = 300, FamilyId = 30, Family = "Pump", Name = "P-1" }
+        };
+
+        var offered = EQUIPCHOOSE.Offered(new[] { valve }, all);
+
+        Check("the types offered are the selected items' family's only, by size (250 before 1000)",
+            offered.Count == 3 && offered[0].Id == 200 && offered[1].Id == 202 && offered[2].Id == 201);
+
+        Check("two families selected: both families' types, family by family",
+            EQUIPCHOOSE.Offered(new[] { fcu1, valve }, all).Count == 5 &&
+            EQUIPCHOOSE.Offered(new[] { fcu1, valve }, all)[0].FamilyId == 10);
+
+        Check("nothing selected: nothing offered",
+            EQUIPCHOOSE.Offered(new EQUIPITEM[0], all).Count == 0);
+
+        int changed = EQUIPCHOOSE.Apply(new[] { fcu1, fcu2, valve }, all[1]);
+
+        Check("a type goes to the selected items of its own family only",
+            changed == 2 && fcu1.Chosen == 101 && fcu2.Chosen == 101 && valve.Chosen == 0);
+
+        EQUIPCHOOSE.Apply(new[] { fcu2 }, all[0]);
+
+        Check("choosing the type it has is 'as it is'",
+            fcu2.Chosen == 0 && !fcu2.Changing);
+
+        Check("the common type of a mixture is none (-1); of one item its own",
+            EQUIPCHOOSE.Common(new[] { fcu1, fcu2 }) == -1 &&
+            EQUIPCHOOSE.Common(new[] { fcu1 }) == 101 &&
+            EQUIPCHOOSE.Common(new[] { fcu2 }) == 0);
+
+        EQUIPCHOOSE.Apply(new[] { valve }, all[4]);
+
+        var wanted = EQUIPCHOOSE.Wanted(new[] { fcu1, fcu2, valve });
+
+        Check("what OK hands back: each item to change with its own type",
+            wanted.Count == 2 && wanted[1] == 101 && wanted[3] == 202 && !wanted.ContainsKey(2));
+
+        Check("the item list says the change",
+            EQUIPCHOOSE.TypeLine(fcu1, all) == "CW-10  \u2192  CW-12" &&
+            EQUIPCHOOSE.TypeLine(fcu2, all) == "CW-10");
+
+        EQUIPCHOOSE.Apply(new[] { fcu1, valve }, null);
+
+        Check("'Keep as it is' puts every selected item back",
+            fcu1.Chosen == 0 && valve.Chosen == 0);
+
+        // --- shapes ------------------------------------------------------
+        var pipe = new EQUIPMESH();
+
+        EQUIPSHAPES.Cylinder(pipe, new double[] { 0, 0, 0 }, new double[] { 10, 0, 0 }, 0.5, 12);
+
+        double[] box = pipe.Bounds();
+
+        Check("a pipe is a cylinder on its line, as wide as it is",
+            pipe.TriangleCount == 12 * 4 &&
+            Close(box[0], 0) && Close(box[3], 10) &&
+            Close(box[1], -0.5, 0.02) && Close(box[4], 0.5, 0.02) &&
+            Close(box[2], -0.5, 0.02) && Close(box[5], 0.5, 0.02));
+
+        var duct = new EQUIPMESH();
+
+        EQUIPSHAPES.Along(duct, new double[] { 0, 0, 0 }, new double[] { 0, 10, 0 }, new double[] { 1, 0, 0 }, 2, 1);
+
+        box = duct.Bounds();
+
+        Check("a rectangular duct is a box: width along its connector's X, height up",
+            duct.TriangleCount == 12 && duct.PointCount == 24 &&
+            Close(box[0], -1) && Close(box[3], 1) && Close(box[2], -0.5) && Close(box[5], 0.5) &&
+            Close(box[1], 0) && Close(box[4], 10));
+
+        var upright = new EQUIPMESH();
+
+        EQUIPSHAPES.Along(upright, new double[] { 0, 0, 0 }, new double[] { 0, 0, 10 }, null, 2, 1);
+
+        Check("an upright duct with no width way given still has a box",
+            upright.TriangleCount == 12 && upright.Bounds()[5] > 9.99);
+
+        var nothing = new EQUIPMESH();
+
+        EQUIPSHAPES.Cylinder(nothing, new double[] { 1, 1, 1 }, new double[] { 1, 1, 1 }, 0.5, 12);
+
+        Check("a pipe of no length draws nothing", nothing.Empty);
+
+        bool inRange = true;
+
+        foreach (EQUIPMESH m in new[] { pipe, duct, upright })
+        {
+            foreach (int i in m.Triangles)
+            {
+                if (i < 0 || i >= m.PointCount)
+                    inRange = false;
+            }
+        }
+
+        Check("every triangle names points that exist", inRange);
+
+        // --- the camera ----------------------------------------------------
+        var eye = new EQUIPCAMERA();
+
+        double[] look = eye.Look();
+        double[] right = eye.Right();
+        double[] up = eye.Up();
+
+        Check("the camera's axes are square to each other, up is up",
+            Close(EQUIPSHAPES.Dot(look, right), 0) && Close(EQUIPSHAPES.Dot(look, up), 0) &&
+            Close(EQUIPSHAPES.Dot(right, up), 0) && up[2] > 0 && look[2] < 0);
+
+        double[] bounds = { 100, 200, 0, 140, 230, 10 };
+
+        eye.Fit(bounds, 1.6);
+
+        double[] position = eye.Position();
+        double[] toCentre = EQUIPSHAPES.Minus(new double[] { 120, 215, 5 }, position);
+
+        Check("Fit looks at the middle of everything, far enough to see it all",
+            Close(eye.Target[0], 120) && Close(eye.Target[1], 215) && Close(eye.Target[2], 5) &&
+            Close(EQUIPSHAPES.Dot(EQUIPSHAPES.Unit(toCentre), look), 1) &&
+            eye.Distance > 25.5 / Math.Sin(eye.HalfHeightAngle(1.6)) * 0.99);
+
+        double before = eye.Distance;
+
+        eye.Zoom(1, null);
+
+        Check("a wheel notch in comes closer", eye.Distance < before && Close(eye.Target[0], 120));
+
+        double[] toward = { 130, 215, 5 };
+        double[] gap = EQUIPSHAPES.Minus(eye.Target, toward);
+
+        eye.Zoom(2, toward);
+
+        double[] gapAfter = EQUIPSHAPES.Minus(eye.Target, toward);
+
+        Check("zooming at the cursor keeps that point where it is (the target closes in on it)",
+            Close(EQUIPSHAPES.Length(gapAfter), EQUIPSHAPES.Length(gap) * Math.Pow(0.85, 2), 1e-6) &&
+            Close(EQUIPSHAPES.Dot(EQUIPSHAPES.Unit(gap), EQUIPSHAPES.Unit(gapAfter)), 1));
+
+        for (int i = 0; i < 200; i++)
+            eye.Zoom(5, null);
+
+        Check("it never zooms through: the nearest is " + EQUIPCAMERA.Nearest + " ft",
+            eye.Distance >= EQUIPCAMERA.Nearest - 1e-9);
+
+        eye.Distance = 50;
+
+        double[] target = (double[])eye.Target.Clone();
+
+        eye.Pan(100, 0, 800, 500);
+
+        double moved = EQUIPSHAPES.Length(EQUIPSHAPES.Minus(eye.Target, target));
+        double perPixel = 2 * 50 * Math.Tan(eye.HalfHeightAngle(1.6)) / 500;
+
+        Check("a pan drags the view with the cursor, at the target's depth",
+            Close(moved, 100 * perPixel, 1e-6) &&
+            EQUIPSHAPES.Dot(EQUIPSHAPES.Minus(eye.Target, target), eye.Right()) < 0);
+
+        eye.Orbit(0, 10000);
+
+        Check("an orbit never turns over the top", eye.Pitch <= 89 && eye.Up()[2] > 0);
+
+        eye.Top();
+
+        Check("Top looks straight down with north up",
+            eye.Look()[2] < -0.99 && eye.Up()[1] > 0.99 && eye.Right()[0] > 0.99);
+
+        // --- the plan's colours ----------------------------------------------
+        var plan = new EQUIPPREVIEW();
+
+        plan.Set(5, EQUIPROLE.Stop);
+        plan.Set(5, EQUIPROLE.Resized);
+        plan.Set(6, EQUIPROLE.Picked);
+        plan.Set(6, EQUIPROLE.Resized);
+        plan.Set(7, EQUIPROLE.Picked);
+        plan.Set(7, EQUIPROLE.Refused);
+
+        Check("a change outranks a stop, picked outranks a walk, refused outranks picked",
+            plan.Roles[5] == EQUIPROLE.Resized && plan.Roles[6] == EQUIPROLE.Picked &&
+            plan.Roles[7] == EQUIPROLE.Refused);
+    }
+
+    private static bool Close(double a, double b, double within = 1e-9)
+    {
+        return Math.Abs(a - b) <= within;
+    }
+
     private static int Main()
     {
         Console.WriteLine();
@@ -1184,6 +1512,8 @@ internal static class Program
         Reach();
         Match();
         PipeAccessories();
+        TwoSizes();
+        Window();
 
         Console.WriteLine();
         Console.WriteLine(_failed == 0
