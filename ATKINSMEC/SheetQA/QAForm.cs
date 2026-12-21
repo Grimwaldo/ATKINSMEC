@@ -406,7 +406,7 @@ namespace ATKINSMEC
             page.Checks = QACHECKS.InGroup(page.Group);
 
             foreach (IQACHECK check in page.Checks)
-                page.List.Items.Add(check.Name, true);
+                page.List.Items.Add(check.Name, !(check is IQAOPTIONAL));
 
             if (page.List.Items.Count > 0)
                 page.List.SelectedIndex = 0;
@@ -1401,16 +1401,27 @@ namespace ATKINSMEC
                 return;
             }
 
+            // Closing a link's workset reloads the link, and Revit
+            // clears its Undo list when it does - so said before, not
+            // after (QAGRIDHIDEFIX)
+            bool reloads = fixable.Exists(f => f.FixKind == QAGRIDHIDEFIX.Kind);
+
+            string undo = reloads
+                ? "This changes the model. Reloading a linked model clears " +
+                  "Revit's Undo list, so none of this can be undone with " +
+                  "Ctrl+Z. To show a link's grids again: Manage Links > " +
+                  "the link > Manage Worksets, open the workset."
+                : "This changes the model. It is one undo step, so Ctrl+Z " +
+                  "puts it all back.";
+
             DialogResult go = MessageBox.Show(
                 this,
                 Describe(fixable) + Environment.NewLine +
-                Environment.NewLine +
-                "This changes the model. It is one undo step, so Ctrl+Z " +
-                "puts it all back." + Environment.NewLine +
+                Environment.NewLine + undo + Environment.NewLine +
                 Environment.NewLine + "Go ahead?",
                 "SHEET QA",
                 MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question);
+                reloads ? MessageBoxIcon.Warning : MessageBoxIcon.Question);
 
             if (go != DialogResult.Yes)
                 return;
@@ -1490,6 +1501,18 @@ namespace ATKINSMEC
                           "and pinned grids left alone");
             }
 
+            // A linked model's grids: what closes, and what goes with
+            // them, in the row's own words
+            foreach (QAFinding finding in findings)
+            {
+                if (finding.FixKind != QAGRIDHIDEFIX.Kind)
+                    continue;
+
+                parts.Add(finding.Element + ": " + finding.Problem +
+                          " - that workset closed and the link reloaded, " +
+                          "hiding " + finding.Value + " in every view");
+            }
+
             return "About to change:" + Environment.NewLine + "   -   " +
                    string.Join(
                        Environment.NewLine + "   -   ", parts.ToArray());
@@ -1510,12 +1533,17 @@ namespace ATKINSMEC
                 ? "."
                 : ", and left " + result.Skipped + " alone.";
 
+            string undo = result.UndoCleared
+                ? "A linked model was reloaded, so Revit's Undo list was " +
+                  "cleared: Ctrl+Z brings none of this back."
+                : "Ctrl+Z undoes the lot.";
+
             MessageBox.Show(
                 this,
                 "Put " + result.Fixed + " grid finding(s) right" + left +
                 Environment.NewLine + Environment.NewLine +
                 "The checks have run again, so the list below is what is " +
-                "still wrong. Ctrl+Z undoes the lot." + notes,
+                "still wrong. " + undo + notes,
                 "SHEET QA",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);

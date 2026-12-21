@@ -56,11 +56,36 @@ namespace ATKINSMEC
 
             if (theirs.Count == 0)
             {
+                // Hidden by closing the link's grid workset (Linked
+                // models' grids showing, QAGRIDHIDEFIX): a closed
+                // workset's grids are not there to compare against
+                var closed = new List<string>();
+
+                foreach (long linkId in settings.GridLinkIds)
+                {
+                    var link = doc.GetElement(REVITCOMPAT.NewId(linkId))
+                        as RevitLinkInstance;
+
+                    if (link != null)
+                    {
+                        foreach (string name in
+                                 QAGRIDHIDEFIX.ClosedWorksets(link.GetLinkDocument()))
+                        {
+                            if (!closed.Contains(name))
+                                closed.Add(name);
+                        }
+                    }
+                }
+
                 findings.Add(new QAFinding
                 {
                     Check = Name,
                     Severity = QASeverity.Warning,
-                    Problem = "the chosen link has no grids in it"
+                    Problem = closed.Count == 0
+                        ? "the chosen link has no grids in it"
+                        : "no grids loaded from the chosen link - closed " +
+                          "in it: '" + string.Join("', '", closed.ToArray()) +
+                          "' (Manage Links > Manage Worksets)"
                 });
 
                 return findings;

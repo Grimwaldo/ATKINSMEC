@@ -445,15 +445,41 @@ namespace ATKINSMEC
 
             QAGRIDFIX.Result result;
 
-            using (var transaction = new Transaction(doc, "Fix grids"))
+            // The drawing's grids first, in one transaction - one undo.
+            // A linked model's grids are hidden after it: closing a link
+            // workset reloads the link, which must happen outside any
+            // transaction, and the grids moved back onto a link's lines
+            // need that link's grids still there.
+            var drawn = new List<QAFinding>();
+            var linked = new List<QAFinding>();
+
+            foreach (QAFinding finding in ToFix)
             {
-                transaction.Start();
-
-                result = QAGRIDFIX.Fix(
-                    doc, ToFix, Settings ?? new QASETTINGS());
-
-                transaction.Commit();
+                if (finding.FixKind == QAGRIDHIDEFIX.Kind)
+                    linked.Add(finding);
+                else
+                    drawn.Add(finding);
             }
+
+            if (drawn.Count > 0)
+            {
+                using (var transaction = new Transaction(doc, "Fix grids"))
+                {
+                    transaction.Start();
+
+                    result = QAGRIDFIX.Fix(
+                        doc, drawn, Settings ?? new QASETTINGS());
+
+                    transaction.Commit();
+                }
+            }
+            else
+            {
+                result = new QAGRIDFIX.Result();
+            }
+
+            if (linked.Count > 0)
+                QAGRIDHIDEFIX.Hide(doc, linked, result);
 
             // Straight back through the checks, so the list shows what
             // is still wrong rather than what was. It happens inline
