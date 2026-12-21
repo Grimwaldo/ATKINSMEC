@@ -57,6 +57,14 @@ namespace ATKINSMEC
             }
         }
 
+        // What has been said since Start: the EQUIPMENT CHANGER resizes
+        // pipes with this page's room and fitting code, and copies what
+        // that code says into its own log
+        public static string Text
+        {
+            get { return Lines.ToString(); }
+        }
+
         public static string Where
         {
             get

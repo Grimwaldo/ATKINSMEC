@@ -54,7 +54,7 @@ namespace ATKINSMEC
                 IList<Reference> refs = uiDoc.Selection.PickObjects(
                     ObjectType.Element,
                     new EQUIPFILTER(),
-                    "Pick the equipment or air terminals to change, then press Finish",
+                    "Pick the equipment, air terminals or pipe accessories to change, then press Finish",
                     already);
 
                 picked = Wanted(doc, refs.Select(r => r.ElementId).ToList());
@@ -67,10 +67,26 @@ namespace ATKINSMEC
             if (picked.Count == 0)
             {
                 Autodesk.Revit.UI.TaskDialog.Show("Equipment Changer",
-                    "Nothing to change was picked - pick mechanical equipment or air terminals.");
+                    "Nothing to change was picked - pick mechanical equipment, air terminals or pipe accessories.");
 
                 return Result.Cancelled;
             }
+
+            // PIPE ACCESSORIES (user, 2026-12-21): a type of their family,
+            // and the pipes on them follow its size - EQUIPPIPECOMMAND
+            int accessories = picked.Count(id =>
+                EQUIPFILTER.IsPipeAccessory(doc.GetElement(REVITCOMPAT.NewId(id))));
+
+            if (accessories > 0 && accessories < picked.Count)
+            {
+                Autodesk.Revit.UI.TaskDialog.Show("Equipment Changer",
+                    "Pick equipment and air terminals, or pipe accessories - not both at once.");
+
+                return Result.Cancelled;
+            }
+
+            if (accessories > 0)
+                return EQUIPPIPECOMMAND.Run(app, uiDoc, picked);
 
             // ---- which type: only the picked units' own family's -----
             var current = new HashSet<long>();
@@ -211,7 +227,7 @@ namespace ATKINSMEC
             dialog.Show();
         }
 
-        // Only the two kinds this can change. Anything else in the
+        // Only the kinds this can change. Anything else in the
         // selection is left alone rather than complained about - people
         // rubber-band a region and expect the tool to know its own
         // business.
@@ -235,7 +251,8 @@ namespace ATKINSMEC
         }
     }
 
-    // What the pick lets through: mechanical equipment and air terminals
+    // What the pick lets through: mechanical equipment, air terminals
+    // and pipe accessories
     public class EQUIPFILTER : ISelectionFilter
     {
         public static bool Changeable(Element element)
@@ -246,7 +263,15 @@ namespace ATKINSMEC
             long category = element.Category.Id.ToValue();
 
             return category == (long)BuiltInCategory.OST_MechanicalEquipment ||
-                   category == (long)BuiltInCategory.OST_DuctTerminal;
+                   category == (long)BuiltInCategory.OST_DuctTerminal ||
+                   category == (long)BuiltInCategory.OST_PipeAccessory;
+        }
+
+        public static bool IsPipeAccessory(Element element)
+        {
+            return element is FamilyInstance &&
+                   element.Category != null &&
+                   element.Category.Id.ToValue() == (long)BuiltInCategory.OST_PipeAccessory;
         }
 
         public bool AllowElement(Element elem)

@@ -30,7 +30,7 @@ models — `QAAVF`'s style name and schema. Never rename those.
 | ALIGN TERMINALS | `ALIGNCommand.cs` | Moves air terminals, lights, lighting devices, electrical fixtures, fire alarm devices, sprinklers and fire protection onto the nearest of their own kind in a linked model. |
 | AUTOSYNC | `SYNCCommand.cs` | Saves and syncs every open model on a timer (≥5 min). |
 | NWC BATCH | `NWCCommand.cs` | Navisworks .nwc from a list of models (disk or ACC). |
-| EQUIPMENT CHANGER | `EQUIPCommand.cs` | Changes equipment/terminal type and resizes the ductwork on it up to the first reducer/tap/tee/terminal. |
+| EQUIPMENT CHANGER | `EQUIPCommand.cs` | Changes equipment/terminal type and resizes the ductwork on it up to the first reducer/tap/tee/terminal. Pipe accessories: another type, and the pipes in line (headers too) take its size. |
 | DUCT ESP | `ESPCommand.cs` | External static pressure across this model and linked models. |
 | SHEET QA | `QACommand.cs` | Seven pages: flowrate tags, grids, duct disconnections, FCU flows, CHW sizes, CHW disconnections, **Room tags** (rooms of ticked links untagged in plans on sheets, tagged once; duplicates removed). Most can fix what they find. |
 
@@ -1136,6 +1136,49 @@ the table says to resize by hand). Shape changes refused.
   never resolves an error. Reach 40. `ATKINSMEC_equip_log.txt`; when the
   log says every step worked and the commit failed, Revit's journal
   names the elements (`FaultyAtomsCheck`, "acquired element").
+- **PIPE ACCESSORIES** (user, 2026-12-21: "change pipe accessories from a
+  certain size lets say 250mm to 300mm ... also change the pipe sizes
+  connected to them and the pipe headers"; agreed before building).
+  `EQUIPFILTER` lets pipe accessories through; picks all accessories →
+  `EQUIPPIPECOMMAND` (mixed with equipment = refused). **A TYPE, not a
+  size** ("it has to be type"; his valves have one type per size): the
+  list shows each type's size, READ BY TRYING EACH TYPE ON one instance,
+  unhooked, in a SubTransaction inside a Transaction both rolled back
+  (`EQUIPPIPEREAD.SizesOf`, once per family). The new size = the chosen
+  type's (its ends not one size = refused).
+  - **Where it spreads** (`EQUIPPIPEPLAN`, Revit-free, `equiptest`): out
+    of each accessory both ways - pipes, two-equal-ended fittings, caps
+    (followed, end), other in-line accessories (their own family's type
+    of that size, `Closest` by name with the sizes taken out, e.g. PN16
+    stays PN16; else a connector write for an instance-sized family).
+    Stops: reducer (driven on our side), equipment / fixture / sprinkler
+    (reducer), a pipe already that size or bigger, an accessory with no
+    such type (reducer, named), a tap, flex, 3+ ended accessory. **TEES:**
+    the run = two ends facing apart (cos 2 degrees). In BY THE RUN = along
+    a header: straight on, branches keep their size (a run that changes
+    size = stop). In FROM A BRANCH: each run side smaller than the new
+    size goes up (the header raised, both ways); none = stop, the tee
+    driven. A cross passes straight. > 150 pieces on a line = refused.
+    Walks that meet = one line; two sizes on a line = refused. A pipe
+    type whose routing preferences lack the size refuses the WHOLE line
+    (`EQUIPPIPECHANGE.Routing`) - never a new valve between reducers.
+  - **Before anything changes**: everything to change selected in the
+    view + a TaskDialog (counts, where each line stops, details: each
+    accessory's new type, notes) with OK / Cancel.
+  - **Doing it** (`EQUIPPIPECHANGE`, one TransactionGroup): per line,
+    joints written down; ONE transaction - swapped accessories unhooked
+    (`EQUIPJOINT`), types changed, read back, pipes resized with
+    SHEET QA's CHW code (`QACHWROOM.Room` / `Make` for the bigger
+    fittings' room, `RBS_PIPE_DIAMETER_PARAM`, survivors checked),
+    fittings driven (`QACHWFITTINGS.Reconcile`, accessories never) - all
+    or none; then each accessory joint back on in its own transaction
+    (`EQUIPCHANGE.Join`, split out of `Rejoin`: the pipe slid along its
+    line to the longer body); then one transaction mending every joint:
+    came apart in place = joined, sizes differ = `NewTransitionFitting`
+    (pipe side as connector1); joined at two sizes with no pipe between
+    (valve on a pump flange) = "add a reducer by hand". Report counts
+    read back from the model. QACHWLOG's text (`QACHWLOG.Text`) is copied
+    into the equip log. **Never run in Revit**; the lab does not cover it.
 
 ## DUCT ESP
 Its own calculation across this model and ticked links (`ESPCOLLECT`

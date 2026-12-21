@@ -1,5 +1,60 @@
 # Work plan — state and next steps
 
+## EQUIPMENT CHANGER: pipe accessories to another size, pipes and headers following - 2026-12-21
+
+User: "for the equipment changer, we have a case where we need to change
+pipe accessories from a certain size lets say 250mm to 300mm ... it
+should also change the pipe sizes connected to them and the pipe
+headers". Discussed first (standing rule). His answers: valves are ONE
+TYPE PER SIZE; BOTH header cases happen (valves on the header itself;
+valves on branches into a header); the window must offer TYPES ("what if
+the family type doesnt have the selected size"). He said "yea" to:
+
+- Pick pipe accessories → Finish → a type of their family, each shown
+  with its size (tried on and rolled back) → everything that would change
+  selected + OK / Cancel → done, one undo.
+- Out of each accessory both ways: pipes, elbows, couplings, caps and
+  other in-line accessories (their own family's type of that size) go to
+  the new size. Stops: reducer (driven), equipment (reducer at the
+  flange), open end, pipe already that size or bigger, anything that
+  cannot take it (reducer before it, named).
+- Headers: along a header, straight through tees, branches kept; from a
+  branch, the header goes up only where smaller, to its reducer / end.
+- A family with no type of that size: named in the confirm; Cancel, load
+  it, run again - or OK: it stays, a reducer goes in. Never a type made
+  by duplicating (it would keep the old body's data).
+- A pipe type with no such size in its routing preferences: that whole
+  line is not changed.
+
+Built: `EQUIPPIPEPLAN` (Revit-free walk, equiptest +36 checks, 4
+mutations caught: header always raised, no run detection, no-type
+accessory crossed, bigger pipe walked), `EQUIPPIPEREAD` (reads + type
+size probes), `EQUIPPIPECHANGE` (does it, reusing QACHWROOM /
+QACHWFITTINGS and `EQUIPCHANGE.Join` - split out of `Rejoin`, same
+behaviour), `EQUIPPIPECommand` (flow, confirm, report). Builds 2022 /
+2024 / 2025 / 2027 (cloud); EquipLab still builds. **NEVER RUN IN REVIT,
+dialogs never opened.** Untried, to watch on the first real run:
+- probing types by swapping them on an unhooked instance in a rolled-back
+  SubTransaction (a family that will not regenerate with a type reads
+  "not one size");
+- what Revit does to the joints when a pipe's diameter is written while
+  it is still joined to a fitting / pump (QACHWFIX lives with it; the
+  mend puts reducers where they came apart or differ);
+- a valve bolted straight to a pump or another valve that grows: carried
+  over (EQUIPJOINT.Carry) or left for a person;
+- tee families with one size for every end (generic tee): driven to the
+  biggest, a reducer on the branch.
+- To try: a pump set, pick its isolating valve, pick the 300 type, read
+  the confirm (where it stops), OK, look at the report, Ctrl+Z.
+
+**Pending with the user**: a window with its OWN 3D viewer (not a Revit
+view) to see the picked units / accessories and pick each one's type
+beside it. Offered: plain WPF Viewport3D (no new library), real geometry
+at coarse detail, neighbours grey, what would be resized coloured
+(replaces the confirm), each item its own type; Revit's PreviewControl
+cannot pick, so not that. Asked: each item its own type? Engine first
+(this) and the window after, or together?
+
 ## ALIGN TERMINALS: lights, switches, sockets, fire alarm devices, sprinklers - 2026-12-21
 
 User: "the align terminal addin should also work for lighting fixtures
