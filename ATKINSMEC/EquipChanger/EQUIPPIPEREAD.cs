@@ -1,6 +1,7 @@
 using Autodesk.Revit.DB;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ATKINSMEC
 {
@@ -30,25 +31,82 @@ namespace ATKINSMEC
             new Dictionary<long, bool>();
 
         private double _size;
-        private FamilySymbol _chosen;
-        private HashSet<long> _picked = new HashSet<long>();
+
+        // Each picked accessory given a type, and that type (the 3D window:
+        // each item its own type)
+        private Dictionary<long, FamilySymbol> _wanted = new Dictionary<long, FamilySymbol>();
+
+        // The types chosen that are THIS size, by family: an accessory of
+        // one of those families met on the way goes to one of them
+        private Dictionary<long, List<FamilySymbol>> _chosenHere = new Dictionary<long, List<FamilySymbol>>();
 
         public EQUIPPIPEREAD(Document doc)
         {
             _doc = doc;
         }
 
-        // What the walk is asked for: the size, the type the person chose
-        // and the accessories they picked. Clears what was read for any
-        // size before.
-        public void Ask(double size, FamilySymbol chosen, IEnumerable<long> picked)
+        // What the walk is asked for: the size, and every picked accessory
+        // given a type with that type (all sizes - one met on the way by a
+        // walk of another size still goes to ITS type, and the two walks
+        // meeting are refused as two sizes on one line). Clears what was
+        // read for any size before.
+        public void Ask(double size, IDictionary<long, FamilySymbol> wanted)
         {
             _size = size;
-            _chosen = chosen;
-            _picked = new HashSet<long>(picked ?? new long[0]);
+            _wanted = new Dictionary<long, FamilySymbol>();
+            _chosenHere = new Dictionary<long, List<FamilySymbol>>();
+
+            if (wanted != null)
+            {
+                foreach (KeyValuePair<long, FamilySymbol> pair in wanted)
+                {
+                    if (pair.Value == null)
+                        continue;
+
+                    _wanted[pair.Key] = pair.Value;
+
+                    double typeSize;
+
+                    if (!SizeKnown(pair.Value, out typeSize) ||
+                        Math.Abs(typeSize - size) > EQUIPPIPEPLAN.Tolerance)
+                        continue;
+
+                    long family = FamilyOf(pair.Value);
+
+                    List<FamilySymbol> types;
+
+                    if (!_chosenHere.TryGetValue(family, out types))
+                        _chosenHere[family] = types = new List<FamilySymbol>();
+
+                    if (!types.Exists(t => t.Id.ToValue() == pair.Value.Id.ToValue()))
+                        types.Add(pair.Value);
+                }
+            }
 
             _pieces.Clear();
             _connectors.Clear();
+        }
+
+        // Everything read since the last Ask, to hand on: the walk of
+        // each size reads its own, and the change needs them all
+        public void CopyTo(Dictionary<long, EQUIPPIECE> into)
+        {
+            foreach (KeyValuePair<long, EQUIPPIECE> pair in _pieces)
+            {
+                if (pair.Value != null && !into.ContainsKey(pair.Key))
+                    into[pair.Key] = pair.Value;
+            }
+        }
+
+        // A type's size from what SizesOf has read
+        private bool SizeKnown(FamilySymbol type, out double size)
+        {
+            size = 0;
+
+            Dictionary<long, double> sizes;
+
+            return _sizes.TryGetValue(FamilyOf(type), out sizes) &&
+                   sizes.TryGetValue(type.Id.ToValue(), out size) && size > 0;
         }
 
         // ==================================================
@@ -190,13 +248,12 @@ namespace ATKINSMEC
 
             long family = FamilyOf(instance.Symbol);
 
-            // The family the person chose a type of. A picked one goes to
-            // THAT type; one met on the way only if it is not that size
-            // already (a PN25 valve of the right size stays PN25).
-            if (_chosen != null && family != 0 && family == FamilyOf(_chosen))
+            // Picked and given a type in the window: THAT type
+            FamilySymbol mine;
+
+            if (_wanted.TryGetValue(piece.Id, out mine))
             {
-                if (instance.Symbol.Id.ToValue() == _chosen.Id.ToValue() ||
-                    (already && !_picked.Contains(piece.Id)))
+                if (instance.Symbol.Id.ToValue() == mine.Id.ToValue())
                 {
                     piece.Takes = EQUIPTAKE.Already;
 
@@ -204,8 +261,34 @@ namespace ATKINSMEC
                 }
 
                 piece.Takes = EQUIPTAKE.Type;
-                piece.TypeId = _chosen.Id.ToValue();
-                piece.TypeName = _chosen.Name;
+                piece.TypeId = mine.Id.ToValue();
+                piece.TypeName = mine.Name;
+
+                return;
+            }
+
+            // Met on the way, of a family a type of this size was chosen
+            // of: that type, unless it is that size already (a PN25 valve
+            // of the right size stays PN25). Two chosen: the one named most
+            // like it.
+            List<FamilySymbol> chosen;
+
+            if (family != 0 && _chosenHere.TryGetValue(family, out chosen) && chosen.Count > 0)
+            {
+                if (already || chosen.Exists(t => t.Id.ToValue() == instance.Symbol.Id.ToValue()))
+                {
+                    piece.Takes = EQUIPTAKE.Already;
+
+                    return;
+                }
+
+                var ordered = chosen.OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToList();
+
+                int pick = Math.Max(0, EQUIPPIPEPLAN.Closest(instance.Symbol.Name, ordered.Select(t => t.Name).ToList()));
+
+                piece.Takes = EQUIPTAKE.Type;
+                piece.TypeId = ordered[pick].Id.ToValue();
+                piece.TypeName = ordered[pick].Name;
 
                 return;
             }

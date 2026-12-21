@@ -1,6 +1,7 @@
 using Autodesk.Revit.DB;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ATKINSMEC
 {
@@ -148,27 +149,55 @@ namespace ATKINSMEC
             long symbolId,
             bool resizeDucts)
         {
+            var wanted = new Dictionary<long, long>();
+
+            if (sourceIds != null)
+            {
+                foreach (long id in sourceIds)
+                    wanted[id] = symbolId;
+            }
+
+            return Run(doc, wanted, resizeDucts);
+        }
+
+        // EACH UNIT ITS OWN TYPE (the 3D window, 2026-12-21: "each item gets
+        // its own type yes") - still one undo
+        public static Result Run(
+            Document doc,
+            IDictionary<long, long> wanted,
+            bool resizeDucts)
+        {
             var result = new Result();
 
-            if (doc == null || sourceIds == null || sourceIds.Count == 0)
+            if (doc == null || wanted == null || wanted.Count == 0)
             {
                 result.Blocked = "Nothing was selected to change.";
 
                 return result;
             }
 
-            var symbol = doc.GetElement(
-                REVITCOMPAT.NewId(symbolId)) as FamilySymbol;
+            var symbols = new Dictionary<long, FamilySymbol>();
 
-            if (symbol == null)
+            foreach (long symbolId in wanted.Values)
+            {
+                if (symbols.ContainsKey(symbolId))
+                    continue;
+
+                var symbol = doc.GetElement(REVITCOMPAT.NewId(symbolId)) as FamilySymbol;
+
+                if (symbol != null)
+                    symbols[symbolId] = symbol;
+            }
+
+            if (symbols.Count == 0)
             {
                 result.Blocked = "That type could not be found.";
 
                 return result;
             }
 
-            EQUIPLOG.Start("Changing " + sourceIds.Count + " element(s) to " +
-                           symbol.Name);
+            EQUIPLOG.Start("Changing " + wanted.Count + " element(s) to " +
+                           string.Join(", ", symbols.Values.Select(t => t.Name).Distinct()));
 
             // ONE TRANSACTION PER UNIT, inside one group so the run is
             // still a single undo step.
@@ -184,8 +213,11 @@ namespace ATKINSMEC
             {
                 group.Start();
 
-                if (!symbol.IsActive)
+                foreach (FamilySymbol symbol in symbols.Values)
                 {
+                    if (symbol.IsActive)
+                        continue;
+
                     using (var activate = new Transaction(doc, "Activate type"))
                     {
                         activate.Start();
@@ -198,11 +230,13 @@ namespace ATKINSMEC
                     }
                 }
 
-                foreach (long id in sourceIds)
+                foreach (KeyValuePair<long, long> pair in wanted)
                 {
-                    Element source = doc.GetElement(REVITCOMPAT.NewId(id));
+                    Element source = doc.GetElement(REVITCOMPAT.NewId(pair.Key));
 
-                    if (source == null)
+                    FamilySymbol symbol;
+
+                    if (source == null || !symbols.TryGetValue(pair.Value, out symbol))
                         continue;
 
                     Outcome outcome = One(doc, source, symbol, resizeDucts);

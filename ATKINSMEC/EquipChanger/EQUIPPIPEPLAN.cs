@@ -682,8 +682,19 @@ namespace ATKINSMEC
             return merged;
         }
 
+        // Two lines are one when they change the same piece.
+        //
+        // OF TWO SIZES (each item its own type, 2026-12-21): a reducer or a
+        // tee that both drive from their own side - the 300 line up to it on
+        // one side, the 250 line on the other - is not a shared piece; each
+        // drives its own end and the fitting is reconciled to both. But a
+        // line that STOPS at a piece the other one changes (a valve with no
+        // 300 type that the 250 line swaps) is joined, and so refused: a
+        // reducer would go in against a valve that is changing under it.
         private static bool Share(EQUIPPIPELINE a, EQUIPPIPELINE b)
         {
+            bool sameSize = Math.Abs(a.Size - b.Size) <= Tolerance;
+
             foreach (long id in b.Pipes)
             {
                 if (a.Pipes.Contains(id))
@@ -698,11 +709,27 @@ namespace ATKINSMEC
 
             foreach (long id in b.Fittings)
             {
-                if (a.Fittings.Contains(id))
+                if (!a.Fittings.Contains(id))
+                    continue;
+
+                if (sameSize || !DrivenStop(a, id) || !DrivenStop(b, id))
+                    return true;
+            }
+
+            if (!sameSize)
+            {
+                if (a.Stops.Exists(s => b.Pipes.Contains(s.AtId) || b.Accessories.Contains(s.AtId)) ||
+                    b.Stops.Exists(s => a.Pipes.Contains(s.AtId) || a.Accessories.Contains(s.AtId)))
                     return true;
             }
 
             return false;
+        }
+
+        // The line stops at this fitting and drives it on its own side
+        private static bool DrivenStop(EQUIPPIPELINE line, long id)
+        {
+            return line.Stops.Exists(s => s.AtId == id && s.Driven);
         }
 
         private static void Join(EQUIPPIPELINE into, EQUIPPIPELINE other)

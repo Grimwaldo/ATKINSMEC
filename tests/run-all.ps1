@@ -4,7 +4,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-all.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-all.ps1 officetest esptest
 #
-# The previews (ventpreview, esppreview, nwcpreview) render windows to
+# The previews (ventpreview, esppreview, nwcpreview, equipviewpreview) render windows to
 # PNGs and are not run here - run one by hand and LOOK at what it draws.
 # icontest reads the BUILT 2025 DLL, so build the add-in first.
 

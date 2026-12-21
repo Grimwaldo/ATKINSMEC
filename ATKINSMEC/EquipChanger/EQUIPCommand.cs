@@ -11,7 +11,11 @@ namespace ATKINSMEC
 {
     // EQUIPMENT CHANGER. Swaps mechanical equipment or air terminals
     // for another type and brings the ductwork and pipework on them
-    // with it.
+    // with it. Pipe accessories: EQUIPPIPECOMMAND.
+    //
+    // PICK, FINISH, THE 3D WINDOW, OK (user, 2026-12-21: a window with its
+    // own 3D viewer of what is picked and the types beside it; each item
+    // its own type) - EQUIPVIEW. Before that it was the list below.
     //
     // PICK, FINISH, A TYPE, OK (user, 2026-11-18: "instead of using a big
     // window, we can make a revit element selection where you select the
@@ -88,71 +92,78 @@ namespace ATKINSMEC
             if (accessories > 0)
                 return EQUIPPIPECOMMAND.Run(app, uiDoc, picked);
 
-            // ---- which type: only the picked units' own family's -----
-            var current = new HashSet<long>();
+            // ---- which type: each unit its own, of its own family -----
+            //
+            // THE 3D WINDOW (user, 2026-12-21; EQUIPVIEW): the units, what
+            // is round them, and the types of their family beside it; each
+            // unit can get its own type. The ductwork that follows each one
+            // is coloured as soon as it has a type - the walk the change
+            // itself takes (EQUIPWALK).
+            EQUIPLOG.Start("Equipment: " + picked.Count + " picked");
+
+            var items = new List<EQUIPITEM>();
             var families = new HashSet<long>();
 
             foreach (long id in picked)
             {
                 var unit = doc.GetElement(REVITCOMPAT.NewId(id)) as FamilyInstance;
 
-                if (unit == null || unit.Symbol == null)
+                if (unit == null || unit.Symbol == null || unit.Symbol.Family == null)
                     continue;
 
-                current.Add(unit.Symbol.Id.ToValue());
+                families.Add(unit.Symbol.Family.Id.ToValue());
 
-                if (unit.Symbol.Family != null)
-                    families.Add(unit.Symbol.Family.Id.ToValue());
-            }
-
-            var rows = new List<EQUIPPICK.Row>();
-
-            foreach (FamilySymbol symbol in EQUIPTYPES.For(doc, picked, false))
-            {
-                rows.Add(new EQUIPPICK.Row
+                items.Add(new EQUIPITEM
                 {
-                    Id = symbol.Id.ToValue(),
-                    Label = families.Count > 1 ? EQUIPTYPES.Label(symbol) : symbol.Name,
-                    Current = current.Contains(symbol.Id.ToValue())
+                    Id = id,
+                    Name = EQUIPCHANGE.Named(unit),
+                    FamilyId = unit.Symbol.Family.Id.ToValue(),
+                    Family = unit.Symbol.Family.Name,
+                    TypeId = unit.Symbol.Id.ToValue(),
+                    TypeName = unit.Symbol.Name
                 });
             }
 
-            string said = picked.Count == 1
-                ? "1 picked. Change it to:"
-                : picked.Count + " picked" +
-                  (families.Count > 1 ? ", " + families.Count + " families" : string.Empty) +
-                  ". Change them to:";
+            var choices = new List<EQUIPCHOICE>();
 
-            long chosen;
-
-            using (var window = new EQUIPPICK(said, rows))
+            foreach (FamilySymbol symbol in EQUIPTYPES.For(doc, picked, false))
             {
-                if (window.ShowDialog(new EQUIPOWNER(app.MainWindowHandle)) !=
-                    System.Windows.Forms.DialogResult.OK)
-                    return Result.Cancelled;
-
-                chosen = window.Chosen;
+                choices.Add(new EQUIPCHOICE
+                {
+                    Id = symbol.Id.ToValue(),
+                    FamilyId = symbol.Family == null ? 0 : symbol.Family.Id.ToValue(),
+                    Family = symbol.Family == null ? string.Empty : symbol.Family.Name,
+                    Name = symbol.Name
+                });
             }
 
-            var type = doc.GetElement(REVITCOMPAT.NewId(chosen)) as FamilySymbol;
+            string said = (items.Count == 1 ? "1 picked" : items.Count + " picked") +
+                          (families.Count > 1 ? ", " + families.Count + " families" : string.Empty) +
+                          ". The ductwork on each follows its new type.";
 
-            if (type == null)
-                return Result.Cancelled;
+            var drawn = new HashSet<long>();
+            var walked = new Dictionary<long, List<EQUIPWALK.Branch>>();
 
-            // Only the units of the chosen type's family
-            var units = picked.Where(id =>
+            Func<List<EQUIPITEM>, EQUIPPREVIEW> preview =
+                now => Preview(doc, now, choices, walked, drawn);
+
+            bool viewed;
+
+            Dictionary<long, long> wanted = EQUIPASK.Ask(
+                app, doc, said, items, choices, picked, drawn, preview, false, out viewed);
+
+            if (wanted == null || wanted.Count == 0)
             {
-                var unit = doc.GetElement(REVITCOMPAT.NewId(id)) as FamilyInstance;
+                EQUIPLOG.Say("Cancelled in the window");
+                EQUIPLOG.Save();
 
-                return unit != null && unit.Symbol != null && unit.Symbol.Family != null &&
-                       type.Family != null &&
-                       unit.Symbol.Family.Id.ToValue() == type.Family.Id.ToValue();
-            }).ToList();
+                return Result.Cancelled;
+            }
 
             // ---- doing it -------------------------------------------
-            EQUIPCHANGE.Result result = EQUIPCHANGE.Run(doc, units, chosen, true);
+            EQUIPCHANGE.Result result = EQUIPCHANGE.Run(doc, wanted, true);
 
-            Report(result, picked.Count - units.Count);
+            Report(result, picked.Count - wanted.Count);
 
             try
             {
@@ -171,8 +182,111 @@ namespace ATKINSMEC
             return Result.Succeeded;
         }
 
+        // What the types chosen so far would do: each unit's ductwork, out
+        // to where the walk stops. Walked once per unit - which ducts follow
+        // does not depend on the type.
+        private static EQUIPPREVIEW Preview(
+            Document doc,
+            List<EQUIPITEM> items,
+            List<EQUIPCHOICE> choices,
+            Dictionary<long, List<EQUIPWALK.Branch>> walked,
+            HashSet<long> drawn)
+        {
+            var preview = new EQUIPPREVIEW();
+
+            var reach = new List<long>();
+
+            int units = 0, pieces = 0;
+
+            foreach (EQUIPITEM item in items)
+            {
+                if (!item.Changing)
+                    continue;
+
+                units++;
+
+                preview.Set(item.Id, EQUIPROLE.Picked);
+
+                List<EQUIPWALK.Branch> branches;
+
+                if (!walked.TryGetValue(item.Id, out branches))
+                    walked[item.Id] = branches = Walk(doc, item.Id);
+
+                var parts = new List<string>();
+
+                foreach (EQUIPWALK.Branch branch in branches)
+                {
+                    foreach (long id in branch.Ids)
+                    {
+                        preview.Set(id, EQUIPROLE.Resized);
+                        reach.Add(id);
+                    }
+
+                    pieces += branch.Ids.Count;
+
+                    if (branch.StoppedAt != 0)
+                    {
+                        preview.Set(branch.StoppedAt, EQUIPROLE.Stop);
+                        reach.Add(branch.StoppedAt);
+                    }
+
+                    parts.Add("connector " + branch.Index + ": " + branch.Ids.Count +
+                              (branch.Ids.Count == 1 ? " piece" : " pieces") + ", " + branch.Said);
+                }
+
+                EQUIPCHOICE choice = EQUIPCHOOSE.Find(choices, item.Chosen);
+
+                preview.Lines.Add(item.Name + ": " + item.TypeName + " \u2192 " +
+                                  (choice == null ? "?" : choice.Name) +
+                                  (parts.Count == 0 ? "; no ductwork on it" : "; " + string.Join("; ", parts)));
+            }
+
+            preview.CanRun = units > 0;
+
+            if (units > 0)
+                preview.Headline = units + (units == 1 ? " unit" : " units") + " to change type" +
+                                   (pieces > 0
+                                       ? ", " + pieces + " duct piece" + (pieces == 1 ? "" : "s") + " follow"
+                                       : string.Empty);
+
+            try
+            {
+                preview.More = EQUIPGEOMETRY.More(doc, reach, drawn);
+            }
+            catch
+            {
+            }
+
+            return preview;
+        }
+
+        private static List<EQUIPWALK.Branch> Walk(Document doc, long id)
+        {
+            var branches = new List<EQUIPWALK.Branch>();
+
+            try
+            {
+                Element source = doc.GetElement(REVITCOMPAT.NewId(id));
+
+                int index = 0;
+
+                foreach (Connector end in EQUIPWALK.EndsOf(source))
+                {
+                    index++;
+
+                    branches.Add(EQUIPWALK.From(doc, end, index));
+                }
+            }
+            catch (Exception ex)
+            {
+                EQUIPLOG.Blew("Walk the ductwork of " + id, ex);
+            }
+
+            return branches;
+        }
+
         // What happened, short; what was left open in the details
-        private static void Report(EQUIPCHANGE.Result result, int otherFamily)
+        private static void Report(EQUIPCHANGE.Result result, int leftAlone)
         {
             var dialog = new Autodesk.Revit.UI.TaskDialog("Equipment Changer");
 
@@ -197,8 +311,8 @@ namespace ATKINSMEC
             if (result.Already > 0)
                 said.Add(result.Already + " already that type.");
 
-            if (otherFamily > 0)
-                said.Add(otherFamily + " of another family left alone.");
+            if (leftAlone > 0)
+                said.Add(leftAlone + " left as " + (leftAlone == 1 ? "it was" : "they were") + " (no new type chosen).");
 
             dialog.MainContent = string.Join(Environment.NewLine, said);
 
@@ -245,6 +359,120 @@ namespace ATKINSMEC
 
                 if (EQUIPFILTER.Changeable(element))
                     wanted.Add(element.Id.ToValue());
+            }
+
+            return wanted;
+        }
+    }
+
+    // Shows the 3D window (EQUIPVIEW) over Revit and hands back each item's
+    // new type, or null for Cancel. If the window cannot be made - WPF 3D
+    // on a machine that will not draw it - the old list (EQUIPPICK) is
+    // offered instead: one type, for the picked items of its family.
+    public static class EQUIPASK
+    {
+        public static Dictionary<long, long> Ask(
+            UIApplication app,
+            Document doc,
+            string said,
+            List<EQUIPITEM> items,
+            List<EQUIPCHOICE> choices,
+            List<long> picked,
+            HashSet<long> drawn,
+            Func<List<EQUIPITEM>, EQUIPPREVIEW> preview,
+            bool pipes,
+            out bool viewed)
+        {
+            viewed = false;
+
+            List<EQUIPMESH> meshes;
+
+            try
+            {
+                meshes = EQUIPGEOMETRY.Scene(doc, picked);
+            }
+            catch (Exception ex)
+            {
+                EQUIPLOG.Blew("Read the shapes for the 3D window", ex);
+
+                meshes = new List<EQUIPMESH>();
+            }
+
+            foreach (EQUIPMESH mesh in meshes)
+                drawn.Add(mesh.Id);
+
+            EQUIPLOG.Say("3D window: " + meshes.Count + " shapes, " +
+                         meshes.Sum(m => m.TriangleCount) + " triangles");
+
+            EQUIPVIEW window = null;
+
+            try
+            {
+                window = new EQUIPVIEW(said, items, choices, meshes, preview, pipes);
+
+                new System.Windows.Interop.WindowInteropHelper(window).Owner = app.MainWindowHandle;
+
+                bool? ok = window.ShowDialog();
+
+                viewed = true;
+
+                return ok == true ? window.Wanted : null;
+            }
+            catch (Exception ex)
+            {
+                EQUIPLOG.Blew("The 3D window", ex);
+
+                try
+                {
+                    if (window != null && window.IsVisible)
+                        window.Close();
+                }
+                catch
+                {
+                }
+            }
+
+            // ---- the old list --------------------------------------------
+            bool many = items.Select(i => i.FamilyId).Distinct().Count() > 1;
+
+            var current = new HashSet<long>(items.Select(i => i.TypeId));
+
+            var rows = choices.Select(c => new EQUIPPICK.Row
+            {
+                Id = c.Id,
+                Label = c.Label(many) + (c.Size.Length > 0 ? "   -   " + c.Size : string.Empty),
+                Current = current.Contains(c.Id)
+            }).ToList();
+
+            long chosen;
+
+            using (var list = new EQUIPPICK(said + " Change them to:", rows))
+            {
+                if (list.ShowDialog(new EQUIPOWNER(app.MainWindowHandle)) !=
+                    System.Windows.Forms.DialogResult.OK)
+                    return null;
+
+                chosen = list.Chosen;
+            }
+
+            EQUIPCHOICE choice = EQUIPCHOOSE.Find(choices, chosen);
+
+            if (choice == null)
+                return null;
+
+            var wanted = new Dictionary<long, long>();
+
+            foreach (EQUIPITEM item in items)
+            {
+                if (item.FamilyId == choice.FamilyId && item.TypeId != choice.Id)
+                    wanted[item.Id] = choice.Id;
+            }
+
+            // Every one already that type: said by the change as before
+            if (wanted.Count == 0)
+            {
+                foreach (EQUIPITEM item in items.Where(i => i.FamilyId == choice.FamilyId))
+                    wanted[item.Id] = choice.Id;
             }
 
             return wanted;
