@@ -2,6 +2,7 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace ATKINSMEC
@@ -12,7 +13,7 @@ namespace ATKINSMEC
     // methods below, which run on Revit's own thread.
     public partial class ALIGNForm : System.Windows.Forms.Form
     {
-        private const string RuleAny = "any air terminal";
+        private const string RuleAny = "any of the same kind";
         private const string RuleFamily = "the same family";
         private const string RuleType = "the same family and type";
 
@@ -29,7 +30,20 @@ namespace ATKINSMEC
         // Terminals picked in the model; empty means the whole model
         private HashSet<long> _picked = new HashSet<long>();
 
-        private int _terminalsHere;
+        // How many of each kind this model has, by category
+        private Dictionary<long, int> _counts = new Dictionary<long, int>();
+
+        // One row of "What to move": a kind and how many this model has
+        private class KindItem
+        {
+            public ALIGNTERMINALS.Kind Kind;
+            public int Count;
+
+            public override string ToString()
+            {
+                return Kind.Label + "  (" + Count.ToString("N0") + ")";
+            }
+        }
 
         public ALIGNForm(
             Document doc, ALIGNEVENT handler, ExternalEvent externalEvent)
@@ -47,14 +61,54 @@ namespace ATKINSMEC
 
         private void ALIGNForm_Load(object sender, EventArgs e)
         {
+            // Before FORMSIZE takes the size as the minimum (its Load
+            // handler runs after this one)
+            FitToScreen();
+
             cmbRule.Items.Add(RuleAny);
             cmbRule.Items.Add(RuleFamily);
             cmbRule.Items.Add(RuleType);
             cmbRule.SelectedIndex = 0;
 
+            // Listed before the model is read, so the box is never empty
+            foreach (ALIGNTERMINALS.Kind kind in ALIGNTERMINALS.Kinds)
+                clbKinds.Items.Add(new KindItem { Kind = kind }, false);
+
+            // ItemCheck comes BEFORE the tick changes
+            clbKinds.ItemCheck += (s, a) => BeginInvoke((Action)(() =>
+            {
+                ShowScope();
+                ClearTable();
+            }));
+
             dgvMatches.CellContentClick += dgvMatches_CellContentClick;
 
             Raise(ALIGNEVENT.Request.Refresh);
+        }
+
+        // A 1080p laptop at 150% is shorter than the window: the results
+        // table shrinks so Align stays on the screen
+        private void FitToScreen()
+        {
+            try
+            {
+                System.Drawing.Rectangle area = Screen.FromControl(this).WorkingArea;
+
+                int width = Math.Min(Width, area.Width);
+                int height = Math.Min(Height, area.Height);
+
+                if (width == Width && height == Height)
+                    return;
+
+                Size = new System.Drawing.Size(width, height);
+                Location = new System.Drawing.Point(
+                    area.Left + (area.Width - width) / 2,
+                    area.Top + (area.Height - height) / 2);
+            }
+            catch
+            {
+                // a window a little too big is not worth failing over
+            }
         }
 
         private void Raise(ALIGNEVENT.Request what)
@@ -73,10 +127,11 @@ namespace ATKINSMEC
 
         public void ShowLinks(
             List<RVTLINKSELECTION.LinkItem> links,
-            int terminalsHere,
-            HashSet<long> alreadySelected)
+            Dictionary<long, int> counts,
+            HashSet<long> alreadySelected,
+            HashSet<long> selectedKinds)
         {
-            _terminalsHere = terminalsHere;
+            _counts = counts ?? new Dictionary<long, int>();
 
             clbLinks.Items.Clear();
 
@@ -85,6 +140,8 @@ namespace ATKINSMEC
 
             if (alreadySelected != null && alreadySelected.Count > 0)
                 _picked = alreadySelected;
+
+            FillKinds(selectedKinds);
 
             if (clbLinks.Items.Count == 0)
             {
@@ -97,12 +154,71 @@ namespace ATKINSMEC
             else
             {
                 lblLinksInfo.Text =
-                    $"{terminalsHere} air terminal(s) in this model. Tick " +
-                    "the links that hold the architectural terminals - " +
-                    "ticking one without any does no harm.";
+                    "Tick the links that hold the ones to align to - " +
+                    "ticking one without any does no harm. Each is only " +
+                    "matched to its own kind: a light to a light.";
             }
 
             ShowScope();
+        }
+
+        // Ticked: the kinds already selected in the model, else every
+        // kind this model has, else air terminals
+        private void FillKinds(HashSet<long> selectedKinds)
+        {
+            bool bySelection = selectedKinds != null && selectedKinds.Count > 0;
+            bool any = _counts.Values.Any(n => n > 0);
+
+            clbKinds.BeginUpdate();
+            clbKinds.Items.Clear();
+
+            foreach (ALIGNTERMINALS.Kind kind in ALIGNTERMINALS.Kinds)
+            {
+                int count;
+
+                _counts.TryGetValue(kind.Id, out count);
+
+                bool tick = bySelection
+                    ? selectedKinds.Contains(kind.Id)
+                    : any
+                        ? count > 0
+                        : kind.Category == Autodesk.Revit.DB.BuiltInCategory.OST_DuctTerminal;
+
+                clbKinds.Items.Add(new KindItem { Kind = kind, Count = count }, tick);
+            }
+
+            clbKinds.EndUpdate();
+        }
+
+        private HashSet<long> TickedKinds()
+        {
+            var kinds = new HashSet<long>();
+
+            foreach (object item in clbKinds.CheckedItems)
+            {
+                var kind = item as KindItem;
+
+                if (kind != null)
+                    kinds.Add(kind.Kind.Id);
+            }
+
+            return kinds;
+        }
+
+        // How many of the ticked kinds this model has
+        private int TickedCount()
+        {
+            int total = 0;
+
+            foreach (long kind in TickedKinds())
+            {
+                int count;
+
+                if (_counts.TryGetValue(kind, out count))
+                    total += count;
+            }
+
+            return total;
         }
 
         public void ShowMatches(
@@ -113,8 +229,8 @@ namespace ATKINSMEC
             FillTable();
 
             lblLinksInfo.Text =
-                $"{_terminalsHere} air terminal(s) in this model, " +
-                $"{inLinks} in the ticked link(s).";
+                $"{TickedCount():N0} of the ticked kinds in this model, " +
+                $"{inLinks:N0} in the ticked link(s).";
 
             Cursor = Cursors.Default;
         }
@@ -137,17 +253,28 @@ namespace ATKINSMEC
             FillTable();
 
             int refused = attempted - moved;
+            int turned = _matches.Count(m => m.Turned);
+            int cameOff = _matches.Count(m => m.Moved && m.Note != null &&
+                                             m.Note.Contains("came off"));
 
-            string tail = refused == 0
-                ? string.Empty
-                : Environment.NewLine + Environment.NewLine +
-                  $"{refused} would not move. The Note column says why - " +
-                  "usually a terminal hosted on a ceiling, whose height " +
-                  "its host controls.";
+            string text = $"Moved {moved} of {attempted}.";
+
+            if (turned > 0)
+                text += $" {turned} turned to face the way the linked one does.";
+
+            if (refused > 0)
+                text += Environment.NewLine + Environment.NewLine +
+                        $"{refused} would not move. The Note column says why - " +
+                        "usually something held by its host.";
+
+            if (cameOff > 0)
+                text += Environment.NewLine + Environment.NewLine +
+                        $"{cameOff} came off their duct or pipe. The Note " +
+                        "column says which.";
 
             MessageBox.Show(
                 this,
-                $"Moved {moved} of {attempted} air terminal(s)." + tail,
+                text,
                 "ALIGN TERMINALS",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
@@ -172,7 +299,7 @@ namespace ATKINSMEC
         private void ShowScope()
         {
             rbAll.Text =
-                $"Every air terminal in this model   ({_terminalsHere})";
+                $"Every one of the ticked kinds in this model   ({TickedCount():N0})";
 
             rbSelected.Text = _picked.Count == 0
                 ? "Only the ones picked in the model   (none picked yet)"
@@ -191,6 +318,19 @@ namespace ATKINSMEC
 
         private void btnPick_Click(object sender, EventArgs e)
         {
+            HashSet<long> kinds = TickedKinds();
+
+            if (kinds.Count == 0)
+            {
+                MessageBox.Show(
+                    "Tick at least one kind to move.",
+                    "ALIGN TERMINALS");
+
+                return;
+            }
+
+            _handler.PickKinds = kinds;
+
             Raise(ALIGNEVENT.Request.Pick);
         }
 
@@ -203,7 +343,9 @@ namespace ATKINSMEC
             var options = new ALIGNTERMINALS.Options
             {
                 MaxDistanceMm = (double)numDistance.Value,
-                MatchElevation = chkElevation.Checked
+                MaxHeightMm = (double)numHeight.Value,
+                MatchElevation = chkElevation.Checked,
+                Kinds = TickedKinds()
             };
 
             string rule = cmbRule.SelectedItem as string;
@@ -238,6 +380,15 @@ namespace ATKINSMEC
                 return;
             }
 
+            if (options.Kinds.Count == 0)
+            {
+                MessageBox.Show(
+                    "Tick at least one kind to move.",
+                    "ALIGN TERMINALS");
+
+                return;
+            }
+
             Cursor = Cursors.WaitCursor;
 
             _handler.Options = options;
@@ -265,6 +416,7 @@ namespace ATKINSMEC
             dgvMatches.Rows.Clear();
 
             int movable = 0;
+            int joined = 0;
             double furthest = 0;
 
             foreach (ALIGNTERMINALS.Match match in _matches)
@@ -277,34 +429,49 @@ namespace ATKINSMEC
 
                 bool can = match.CanMove;
 
-                row.Cells[ColCheckIndex].Value = can && !match.Moved;
+                // Joined to a duct or pipe: moving it drags that, so it is
+                // ticked only on purpose
+                row.Cells[ColCheckIndex].Value =
+                    can && !match.Moved && match.Joined == null;
                 row.Cells[ColCheckIndex].ReadOnly = !can;
 
                 row.Cells[ColShowIndex].Value = "Show";
 
-                row.Cells[2].Value = match.TerminalName;
+                row.Cells[colKind.Index].Value = match.KindName ?? string.Empty;
 
-                row.Cells[3].Value = can
+                row.Cells[colTerminal.Index].Value = match.TerminalName;
+
+                row.Cells[colTarget.Index].Value = can
                     ? match.TargetName + "   (" + match.LinkName + ")"
                     : string.Empty;
 
-                row.Cells[4].Value = can
+                row.Cells[colMove.Index].Value = can
                     ? match.PlanDistanceMm.ToString("N0")
                     : string.Empty;
 
-                row.Cells[5].Value = can
+                row.Cells[colRise.Index].Value = can
                     ? match.RiseMm.ToString("N0")
                     : string.Empty;
 
-                row.Cells[6].Value = match.Moved
-                    ? "moved"
-                    : match.Problem ?? string.Empty;
+                row.Cells[colTurn.Index].Value = can && match.CanTurn
+                    ? match.TurnDegrees.ToString("N0")
+                    : string.Empty;
 
-                row.Cells[6].ToolTipText =
-                    row.Cells[6].Value as string ?? string.Empty;
+                row.Cells[colTurn.Index].ToolTipText = !can
+                    ? string.Empty
+                    : match.CanTurn
+                        ? "Turn to match turns it this far to face the way the linked one does"
+                        : double.IsNaN(match.TurnDegrees)
+                            ? "Not turned: held to its wall, or no direction to compare"
+                            : "Already faces the way the linked one does";
 
-                row.Cells[3].ToolTipText =
-                    row.Cells[3].Value as string ?? string.Empty;
+                row.Cells[colNote.Index].Value = NoteOf(match);
+
+                row.Cells[colNote.Index].ToolTipText =
+                    row.Cells[colNote.Index].Value as string ?? string.Empty;
+
+                row.Cells[colTarget.Index].ToolTipText =
+                    row.Cells[colTarget.Index].Value as string ?? string.Empty;
 
                 if (match.Moved)
                 {
@@ -320,6 +487,14 @@ namespace ATKINSMEC
                 {
                     movable++;
 
+                    if (match.Joined != null)
+                    {
+                        joined++;
+
+                        row.DefaultCellStyle.ForeColor =
+                            System.Drawing.Color.DarkGoldenrod;
+                    }
+
                     if (match.PlanDistanceMm > furthest)
                         furthest = match.PlanDistanceMm;
                 }
@@ -329,12 +504,33 @@ namespace ATKINSMEC
 
             int stranded = _matches.Count - movable;
 
+            string joinedText = joined == 0
+                ? string.Empty
+                : $" {joined} joined to a duct or pipe left unticked.";
+
             lblSummary.Text =
-                $"{movable} terminal(s) can be aligned, furthest move " +
+                $"{movable} can be aligned, furthest move " +
                 $"{furthest:N0} mm. {stranded} left where they are." +
-                Environment.NewLine +
-                "Press Show on a row to find that terminal in the model. " +
-                "A big move usually means it matched the wrong diffuser.";
+                joinedText + Environment.NewLine +
+                "Press Show on a row to find it in the model. " +
+                "A big move usually means it matched the wrong one.";
+        }
+
+        private static string NoteOf(ALIGNTERMINALS.Match match)
+        {
+            if (match.Moved)
+            {
+                string done = match.Turned ? "moved and turned" : "moved";
+
+                return string.IsNullOrEmpty(match.Note)
+                    ? done
+                    : done + "; " + match.Note;
+            }
+
+            if (!string.IsNullOrEmpty(match.Problem))
+                return match.Problem;
+
+            return match.Note ?? string.Empty;
         }
 
         // The Show column is a button; every other cell click is normal
@@ -379,17 +575,29 @@ namespace ATKINSMEC
             if (wanted.Count == 0)
             {
                 MessageBox.Show(
-                    "Tick at least one terminal to align.",
+                    "Tick at least one row to align.",
                     "ALIGN TERMINALS");
 
                 return;
             }
 
+            bool turn = chkTurn.Checked;
+            int turning = turn ? wanted.Count(m => m.CanTurn) : 0;
+            int dragging = wanted.Count(m => m.Joined != null);
+
+            string question =
+                $"Move {wanted.Count} onto the linked ones" +
+                (turning > 0 ? $", turning {turning} to face the way they do" : string.Empty) +
+                "?";
+
+            if (dragging > 0)
+                question += Environment.NewLine + Environment.NewLine +
+                            $"{dragging} of them are joined to a duct or pipe, " +
+                            "which will be dragged with them.";
+
             DialogResult sure = MessageBox.Show(
                 this,
-                $"Move {wanted.Count} air terminal(s) onto their " +
-                "architectural counterparts?" + Environment.NewLine +
-                Environment.NewLine +
+                question + Environment.NewLine + Environment.NewLine +
                 "This changes the model. One Ctrl+Z afterwards undoes the " +
                 "whole lot.",
                 "ALIGN TERMINALS",
@@ -402,6 +610,7 @@ namespace ATKINSMEC
             Cursor = Cursors.WaitCursor;
 
             _handler.ToApply = wanted;
+            _handler.Turn = turn;
 
             Raise(ALIGNEVENT.Request.Apply);
         }

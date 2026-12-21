@@ -1,5 +1,59 @@
 # Work plan — state and next steps
 
+## ALIGN TERMINALS: lights, switches, sockets, fire alarm devices, sprinklers - 2026-12-21
+
+User: "the align terminal addin should also work for lighting fixtures
+and fire protection elements such as electrical fixtures, should work
+also for wall mounted electrical fixtures aswell". Discussed first (the
+standing rule); the user said "go ahead" to the whole proposal:
+
+- **Kinds** (ticked in "2. What to move", each with this model's count;
+  ticked by default: the kinds already selected, else every kind the
+  model has, else air terminals): Air terminals, Lighting fixtures,
+  Lighting devices (switches), Electrical fixtures (sockets), Fire alarm
+  devices, Sprinklers, Fire protection. Every one exists in 2022-2027
+  (checked in the API). **Each matched to its own category only.** An
+  interior model that draws detectors as Generic Models finds nothing -
+  would need a "match against" category choice (not built).
+- **Matching fixes** (also change air terminals): the reach stays a PLAN
+  distance; **never more than 2000 mm apart in height** (box "Up or down
+  no more than"; 0 = off) - plan alone tied a terminal on a typical
+  floor with the diffuser straight above it; **ranked by 3D distance** so
+  a socket at 300 and one at 1100 above it each go to their own height.
+  Cost of 3D ranking: two candidates a few hundred mm apart in plan at
+  different heights, with this model's height wrong, can rank the other
+  way.
+- **Wall-mounted**: hosted on a face (`HostFace` -> the instance
+  transform's BasisZ is the face normal), wall-based (facing), on a
+  reference plane (its normal), or a ceiling/floor (vertical): the move is
+  laid in that plane and the leftover said in the Note ("stays on its
+  wall; the linked one is N mm off it" / "height held by its host; ...
+  higher"). Never rehosted. Unhosted: exactly onto the point.
+- **Turn to match** (off by default): Turn column = plan angle between
+  the two FacingOrientations (hand if the facing is upright); a line's
+  direction mod 180. Never for something held to a wall. Rotated about
+  the vertical through its new point.
+- **Strip lights** (LocationCurve): by the curve's middle, length kept,
+  the Note says when the linked one differs by > 10 mm.
+- **Joined to a duct or pipe** (HVAC/piping connector joined to a duct,
+  pipe, flex, fitting, accessory or equipment - by category): amber row,
+  unticked, the confirm says it will be dragged; after the move the model
+  is read again and "its duct came off - rejoin it" if the joint went.
+- Nested shared instances here are listed "part of another family".
+- A refused commit marks every row not moved (report from the model).
+- Window 980 x 788 (was 900 x 730), fitted to the screen's work area on
+  Load (a 1080p laptop at 150% had Align below the screen).
+- `aligntest`: 11 new checks (reach in plan, typical floors, never a
+  floor up/down, 0 = no limit, stacked sockets, 3D rank, plan distance
+  reported, same kind only x3); 3 mutations caught (Distance sort, no
+  kind check, no height limit). Built 2022 / 2025 / 2027; anchorsim
+  clean for ALIGNForm. **Never run in Revit, window never opened**
+  (needs Windows). Untried: `HostFace`/BasisZ on a linked wall face, the
+  rotation, a line-based light's height (location curve vs its offset),
+  what Revit does to a duct/pipe when its terminal moves. To try: pick
+  three sockets on one wall + a downlight, Find, read Move/Rise/Turn/Note,
+  Align, Ctrl+Z.
+
 ## SPRINKLERS: sidewall heads - 2026-12-15
 
 User: "how can we manage sidewall sprinklers"; a proposal was sent and

@@ -27,7 +27,7 @@ models — `QAAVF`'s style name and schema. Never rename those.
 | CHW VOLUME | `CHWCommand.cs` | Water volume of two piping system types across the model and its links. Excel export. |
 | INSULATOR | `INSULATIONCommand.cs` | Insulates ducts and pipes, their fittings and (ticked) accessories as they are drawn, by system type. Ducts / Pipes tabs. |
 | SPRINKLERS | `SPRINKLERCommand.cs` | Pendent and sidewall heads per NFPA 13 across rooms of a linked arch model. |
-| ALIGN TERMINALS | `ALIGNCommand.cs` | Moves air terminals onto the nearest linked-model terminal, in plan. |
+| ALIGN TERMINALS | `ALIGNCommand.cs` | Moves air terminals, lights, lighting devices, electrical fixtures, fire alarm devices, sprinklers and fire protection onto the nearest of their own kind in a linked model. |
 | AUTOSYNC | `SYNCCommand.cs` | Saves and syncs every open model on a timer (≥5 min). |
 | NWC BATCH | `NWCCommand.cs` | Navisworks .nwc from a list of models (disk or ACC). |
 | EQUIPMENT CHANGER | `EQUIPCommand.cs` | Changes equipment/terminal type and resizes the ductwork on it up to the first reducer/tap/tee/terminal. |
@@ -955,10 +955,27 @@ floor and ceiling), `SPRINKLERLAYOUT`
   run in Revit; neither window opened.**
 
 ## ALIGN TERMINALS
-Plan distance only (elevation is what is being fixed); each target
-claimed once, nearest first; ties by id (`ALIGNMATCH`, Revit-free, test:
-`aligntest`). The cell key packs two signed indices — negative
-coordinates are where that breaks.
+User, 2026-12-21: "should also work for lighting fixtures and fire
+protection elements ... also for wall mounted electrical fixtures".
+`ALIGNTERMINALS.Kinds`: air terminals, lighting fixtures, lighting
+devices, electrical fixtures, fire alarm devices, sprinklers, fire
+protection (all in 2022-2027), ticked in the window.
+- **Matching** (`ALIGNMATCH`, Revit-free, test: `aligntest`): the SAME
+  CATEGORY only; reach in PLAN (height is what is being fixed); never
+  more than `MaxHeightMm` (2000) apart in height - plan alone tied a
+  typical floor's terminal with the one straight above; ranked by 3D
+  distance (stacked sockets); each target claimed once, nearest first;
+  ties by id. The cell key packs two signed indices — negative
+  coordinates are where that breaks.
+- **Held by a host** (`HeldBy`: face-based = the instance transform's
+  BasisZ, wall-based = its facing, reference plane = its normal, else a
+  ceiling = vertical): the move is laid in that plane, the leftover goes
+  in the Note; **never rehosted**. Unhosted = exactly onto the point.
+- **Turn to match** off by default (families face different ways);
+  never for something held to a wall. Line-based = by the curve's middle,
+  length kept. **Joined to a duct/pipe** (by category) = unticked, read
+  again after the move. Rows checked against the model after the move
+  and after the commit.
 
 ## SHEET QA
 Framework: `IQACHECK` (`Group`, `Name`, `Explanation`, `Run`) + one line
