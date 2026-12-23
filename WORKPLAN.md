@@ -275,6 +275,24 @@ uncheck the elec. rooms and IDF rooms automatically from the list", then
   arch model → List rooms - ELEC / IDF rooms unchecked; Uncheck rules...
   → add "SERVER" → OK - server rooms uncheck at once.
 
+## AUTOVENT: Airflow for Balancing typed in Levels and rooms - 2026-12-23
+
+User: "why cant i edit the values in the airflow for balancing column".
+Proposed (that column only, one or several rooms, saved per model,
+clearing = the sheet's, marked); asked whether the imported file is
+written too. His answer: the % written "when selecting the option a new
+workbook.... or add a new worksheet...." - read as those two exports,
+an update of the imported sheet keeps its own % (as the occupancy
+choices). Built: `VENTFLOWS.BalancingField` / `ReadPercent` / `Percent`,
+`RoomOccupancy.Balancing`, `VENTWHATIF.PutBalancing`, the window's
+`BalancingCell`, `VENTOCCUPANCY.Chosen` writes it. officetest 705 (+26,
+three mutations caught), ventsettingstest +2; arrangeflowtest has a new
+block (`BalancingTyped`) - compiled, **NOT run (WPF, needs the PC)**.
+Built 2022 / 2025 / 2027 + AUTOVENT-only. Not run in Revit. Not done:
+a new workbook still carries no % for rooms NOT typed here (nothing
+typed in the imported sheet is carried); no % with no sheet imported
+(the column is the sheet's).
+
 ## AUTOVENT: Airflow for Balancing - a room with no exhaust keeps its fresh air - 2026-12-15
 
 User asked: a second balancing column for fresh air, or AL above 100 %?

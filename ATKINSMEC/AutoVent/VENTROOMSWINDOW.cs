@@ -1728,6 +1728,8 @@ namespace ATKINSMEC
             {
                 foreach (VENTFLOWS.CalcColumn calc in _formulas.Columns)
                 {
+                    bool typed = _formulas.BalancingCol > 0 && calc.Col == _formulas.BalancingCol;
+
                     columns.Add(new Column
                     {
                         Tag = CalcTag,
@@ -1735,7 +1737,7 @@ namespace ATKINSMEC
                         Key = "calc",
                         Head = calc.Label,
                         Units = calc.Letter + (string.IsNullOrEmpty(calc.Units) ? string.Empty : " · " + calc.Units),
-                        Tip = "Column " + calc.Letter + ": " + calc.Heading,
+                        Tip = "Column " + calc.Letter + ": " + calc.Heading + (typed ? " - click to change" : string.Empty),
                         Width = CalcWidth,
                         Col = calc.Col
                     });
@@ -2510,6 +2512,9 @@ namespace ATKINSMEC
             if (value == null)
                 return Cell(FlowText("-", Faint, false, null), column.Width);
 
+            if (IsBalancing(column))
+                return BalancingCell(column, row, calc, value);
+
             string was = null;
 
             if (calc.SheetCells != null)
@@ -2531,6 +2536,62 @@ namespace ATKINSMEC
             shown.ToolTip = changed ? "Sheet: " + (was.Length == 0 ? "blank" : was) : value.Length > 0 && !figure ? value : null;
 
             return Cell(shown, column.Width);
+        }
+
+        // "AIRFLOW FOR BALANCING", the one sheet column typed in here (user,
+        // 2026-12-23: "why cant i edit the values in the airflow for
+        // balancing column")
+        private bool IsBalancing(Column column)
+        {
+            return column != null && column.Tag == CalcTag && _formulas != null &&
+                   _formulas.BalancingCol > 0 && column.Col == _formulas.BalancingCol;
+        }
+
+        // ...its cell: the sheet's %, or the one typed here in blue with the
+        // sheet's on hover - as an occupancy choice. Clicked, typed: the
+        // new values follow at once.
+        private Border BalancingCell(Column column, VENTARRANGE.Row row, VENTFLOWS.Calc calc, string value)
+        {
+            VENTFLOWS.Sheet sheet = SheetRow(row.Key);
+
+            VENTARRANGE.RoomOccupancy chosen;
+            _work.Occupancy.TryGetValue(row.Key, out chosen);
+
+            string mine = VENTFLOWS.ChosenText(chosen, VENTFLOWS.BalancingField);
+            string own = sheet == null ? string.Empty : VENTFLOWS.SheetText(sheet, VENTFLOWS.BalancingField);
+
+            TextBlock shown;
+            Border cell;
+
+            if (mine != null)
+            {
+                shown = FlowText(mine, Accent, true, null);
+
+                var tip = new List<string> { "Sheet: " + (own.Length == 0 ? "blank" : own) };
+
+                // A % with no exhaust to take it of does nothing (VENTBALANCE)
+                if (chosen.Balancing > 0 && calc != null && calc.Balancing <= 0 && sheet != null && sheet.Merges.Count == 0 &&
+                    !(calc.Air.Extract > 0))
+                    tip.Add("No exhaust - its own fresh air stands");
+
+                shown.ToolTip = string.Join("\n", tip);
+
+                cell = Cell(shown, column.Width);
+                cell.Background = ChosenFill;
+            }
+            else
+            {
+                shown = FlowText(value.Length == 0 ? "-" : value, value.StartsWith("#", StringComparison.Ordinal) ? Warn : Ink, false,
+                                 "% of the exhaust - click to change");
+
+                cell = Cell(shown, column.Width);
+                cell.Background = Brushes.Transparent;
+            }
+
+            shown.FontSize = 12;
+            cell.Tag = EditTag + VENTFLOWS.BalancingField;
+
+            return cell;
         }
 
         // ==================================================
@@ -3129,7 +3190,10 @@ namespace ATKINSMEC
                 }));
             };
 
-            if (field == VENTFLOWS.OccupantsField || field == VENTFLOWS.UnitsField)
+            // The balancing %: empty is the sheet's again, 0 none
+            bool percent = field == VENTFLOWS.BalancingField;
+
+            if (field == VENTFLOWS.OccupantsField || field == VENTFLOWS.UnitsField || percent)
             {
                 var box = new TextBox
                 {
@@ -3138,20 +3202,23 @@ namespace ATKINSMEC
                     BorderThickness = new Thickness(0),
                     Padding = new Thickness(4, 0, 6, 0),
                     VerticalContentAlignment = VerticalAlignment.Center,
-                    ToolTip = noSheet ? "Enter keeps it, Esc leaves it; empty is not set"
+                    ToolTip = percent ? "% of the exhaust - Enter keeps it, Esc leaves it; empty is the sheet's (" + (own.Length == 0 ? "blank" : own) + ")"
+                            : noSheet ? "Enter keeps it, Esc leaves it; empty is not set"
                                       : "Enter keeps it, Esc leaves it; empty is blank - the sheet has " + (own.Length == 0 ? "none" : own)
                 };
+
+                Func<string> typed = () => percent && box.Text.Trim().Length == 0 ? null : box.Text.Trim();
 
                 box.KeyDown += (s, e) =>
                 {
                     if (e.Key == Key.Enter)
                     {
                         e.Handled = true;
-                        keep(box.Text.Trim(), keys.Count == 1 && box.Text.Trim() == now);
+                        keep(typed(), keys.Count == 1 && box.Text.Trim() == now);
                     }
                 };
 
-                box.LostKeyboardFocus += (s, e) => keep(box.Text.Trim(), keys.Count == 1 && box.Text.Trim() == now);
+                box.LostKeyboardFocus += (s, e) => keep(typed(), keys.Count == 1 && box.Text.Trim() == now);
 
                 Open(cell, box, () => done = true);
 
@@ -3384,17 +3451,41 @@ namespace ATKINSMEC
         // The picked rooms' occupancy back to the sheet's
         private void AsSheetPicked()
         {
-            List<string> keys = PickedKeys().Where(_work.Occupancy.ContainsKey).ToList();
+            List<string> keys = PickedKeys().Where(HasOccupancy).ToList();
 
             if (keys.Count == 0)
                 return;
 
+            // A balancing % typed is not occupancy: it stays
             foreach (string key in keys)
-                _work.Occupancy.Remove(key);
+            {
+                double? balancing = _work.Occupancy[key].Balancing;
+
+                if (balancing.HasValue)
+                    _work.Occupancy[key] = new VENTARRANGE.RoomOccupancy { Balancing = balancing };
+                else
+                    _work.Occupancy.Remove(key);
+            }
 
             Changed(null);
 
             Say(keys.Count + (NoSheet ? " room(s) occupancy cleared." : " room(s) back to the sheet's occupancy."), Accent);
+        }
+
+        // A room's occupancy chosen here - its categories, use, occupants or
+        // units; and a balancing % typed
+        private bool HasOccupancy(string key)
+        {
+            VENTARRANGE.RoomOccupancy chosen;
+
+            return key != null && _work.Occupancy.TryGetValue(key, out chosen) && chosen != null && chosen.HasOccupancy;
+        }
+
+        private bool BalancingTyped(string key)
+        {
+            VENTARRANGE.RoomOccupancy chosen;
+
+            return key != null && _work.Occupancy.TryGetValue(key, out chosen) && chosen != null && chosen.Balancing.HasValue;
         }
 
         // EVERY ROW AS WIDE AS THE LIST, never narrower than its columns
@@ -3469,7 +3560,7 @@ namespace ATKINSMEC
             _write.IsEnabled = any && _sheet != null;
 
             _fromRules.IsEnabled = _sheet != null || NoSheet;
-            _asSheet.IsEnabled = PickedKeys().Any(_work.Occupancy.ContainsKey);
+            _asSheet.IsEnabled = PickedKeys().Any(HasOccupancy);
 
             // No sheet: nothing to go back to - the choice is cleared
             _asSheet.Content = NoSheet ? "Clear occupancy" : "Occupancy as the sheet";
@@ -3503,7 +3594,8 @@ namespace ATKINSMEC
                               .Select(r => r.ApartmentKey).Distinct().Count();
 
             int unmerged = _byModel ? 0 : _fcu.Count;
-            int chosen = rows.Count(r => _work.Occupancy.ContainsKey(r.Key));
+            int chosen = rows.Count(r => HasOccupancy(r.Key));
+            int balanced = rows.Count(r => BalancingTyped(r.Key));
 
             string summary = levelsOn + " of " + _levels.Count + " level(s), " + ticked + " of " + rows.Count + " room(s) ticked" +
                              (apartments > 0 ? ", " + apartments + " redundant room(s)" : string.Empty) +
@@ -3511,6 +3603,7 @@ namespace ATKINSMEC
                              (merged > 0 ? ", " + merged + " merged group(s)" : string.Empty) +
                              (renamed > 0 ? ", " + renamed + " renamed" : string.Empty) +
                              (chosen > 0 ? ", " + chosen + " with occupancy chosen" : string.Empty) +
+                             (balanced > 0 ? ", " + balanced + " with a balancing % typed" : string.Empty) +
                              (unmerged > 0 ? ", " + unmerged + " grouped differently on Model" : string.Empty) + "." +
                              (_contested > 0 ? " " + _contested + " FCU suggestion(s) overlap - merge by hand." : string.Empty) +
                              (_refused > 0 ? " " + _refused + " sheet merge(s) across redundant rooms left apart." : string.Empty) +

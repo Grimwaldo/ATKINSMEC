@@ -426,7 +426,10 @@ namespace ATKINSMEC
                 ExhaustCategory = pick.Exhaust,
                 Use = pick.Use,
                 Occupants = number(pick.Occupants),
-                Units = number(pick.Units)
+                Units = number(pick.Units),
+
+                // (saved blank: none - 0)
+                Balancing = number(pick.Balancing).HasValue && double.IsNaN(number(pick.Balancing).Value) ? 0 : number(pick.Balancing)
             };
         }
 
@@ -445,7 +448,8 @@ namespace ATKINSMEC
                 Exhaust = room.ExhaustCategory,
                 Use = room.Use,
                 Occupants = number(room.Occupants),
-                Units = number(room.Units)
+                Units = number(room.Units),
+                Balancing = number(room.Balancing)
             };
         }
 
@@ -1420,6 +1424,8 @@ namespace ATKINSMEC
                 {
                     Air = new VENTFLOWS.Air { Fresh = air.Value.FreshAir, Extract = air.Value.ExhaustAir },
                     Balancing = air.Value.BalancingAir,
+                    BalancingPercent = air.Value.BalancingPercent,
+                    BalancingText = air.Value.BalancingText ?? string.Empty,
                     FreshCategory = air.Value.FreshCategory ?? string.Empty,
                     ExhaustCategory = air.Value.ExhaustCategory ?? string.Empty,
                     Occupants = air.Value.Occupants,
@@ -1602,6 +1608,7 @@ namespace ATKINSMEC
                 ExhaustChoices = whatIf.ExhaustChoices(sample),
                 UseChoices = whatIf.UseChoices(sample),
                 PerUnit = whatIf.PerUnit(),
+                BalancingCol = VENTBALANCE.Ready(whatIf.Layout) ? whatIf.Layout.BalancingCol : 0,
                 Calculate = chosen =>
                 {
                     // Two rooms on one row (a guess, VENTSHEET.Resolve): the

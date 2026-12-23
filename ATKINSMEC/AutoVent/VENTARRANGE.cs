@@ -51,13 +51,29 @@ namespace ATKINSMEC
             public double? Occupants;        // N1
             public double? Units;
 
-            public bool IsEmpty
+            // "AIRFLOW FOR BALANCING" TYPED IN LEVELS AND ROOMS (user,
+            // 2026-12-23: "why cant i edit the values in the airflow for
+            // balancing column"; then: written "when selecting the option a
+            // new workbook.... or add a new worksheet...."): a fraction of
+            // the room's exhaust, 0.9 = 90 % (VENTBALANCE); 0 = none, the
+            // room's own fresh air; null = as the sheet. Not occupancy, but
+            // kept with it - the same rooms, the same copy of the workbook
+            // worked out with it, the same two exports writing it.
+            public double? Balancing;
+
+            // Any of the five occupancy fields chosen
+            public bool HasOccupancy
             {
                 get
                 {
-                    return FreshCategory == null && ExhaustCategory == null && Use == null &&
-                           !Occupants.HasValue && !Units.HasValue;
+                    return FreshCategory != null || ExhaustCategory != null || Use != null ||
+                           Occupants.HasValue || Units.HasValue;
                 }
+            }
+
+            public bool IsEmpty
+            {
+                get { return !HasOccupancy && !Balancing.HasValue; }
             }
 
             public RoomOccupancy Copy()
@@ -103,8 +119,9 @@ namespace ATKINSMEC
             // so it opens there again
             public bool ByModel;
 
-            // Each room's occupancy chosen in Levels and rooms, by room key
-            // (RoomOccupancy) - a room the sheet decides has none
+            // Each room's occupancy - and balancing % - chosen in Levels and
+            // rooms, by room key (RoomOccupancy) - a room the sheet decides
+            // has none
             public Dictionary<string, RoomOccupancy> Occupancy = new Dictionary<string, RoomOccupancy>(StringComparer.Ordinal);
 
             public bool IsEmpty

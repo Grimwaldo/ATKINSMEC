@@ -921,7 +921,7 @@ internal static class Program
                 RoomOccupancy =
                 {
                     new VENTSAVED.RoomPick { Key = "3001198:7", Fresh = "Office Space", Occupants = "10" },
-                    new VENTSAVED.RoomPick { Key = "3001198:8", Exhaust = "", Use = "Light Use / Cont. Oper.", Units = "2.5" }
+                    new VENTSAVED.RoomPick { Key = "3001198:8", Exhaust = "", Use = "Light Use / Cont. Oper.", Units = "2.5", Balancing = "0.9" }
                 }
             };
 
@@ -938,6 +938,14 @@ internal static class Program
             Check("...a field left blank stays blank, not \"as the sheet\"",
                 toilet != null && toilet.Exhaust == "" && toilet.Use == "Light Use / Cont. Oper." && toilet.Units == "2.5" &&
                 toilet.Fresh == null && toilet.Occupants == null);
+
+            // ...and the balancing % typed there (user, 2026-12-23), the
+            // line's 7th field: kept; none typed, as the sheet
+            Check("...the balancing % typed survives; one never typed follows the sheet",
+                toilet != null && toilet.Balancing == "0.9" && office != null && office.Balancing == null);
+
+            Check("...a line saved before the % was there reads as the sheet's %",
+                VENTSAVED.Parse("model\tk\nroomoccupancy\t1:2\tOffice Space\t~\t~\t~\t~\n")[0].RoomOccupancy[0].Balancing == null);
 
             Check("...and none of it leaks onto the next model", pickedBack[1].RoomOccupancy.Count == 0);
 

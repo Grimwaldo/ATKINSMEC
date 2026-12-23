@@ -143,6 +143,11 @@ namespace ATKINSMEC
             public string Use;
             public string Occupants;
             public string Units;
+
+            // ...and the "Airflow for Balancing" % typed there, as a
+            // fraction (0.9); null as the sheet. The line's 7th field - a
+            // version before it reads the first six and leaves it.
+            public string Balancing;
         }
 
         private const string FollowsSheet = "~";
@@ -438,7 +443,7 @@ namespace ATKINSMEC
                     Func<string, string> field = v => v ?? FollowsSheet;
 
                     Line(text, "roomoccupancy", pick.Key, field(pick.Fresh), field(pick.Exhaust), field(pick.Use),
-                         field(pick.Occupants), field(pick.Units));
+                         field(pick.Occupants), field(pick.Units), field(pick.Balancing));
                 }
 
                 foreach (LinkRef link in m.ArrangeLinks)
@@ -641,7 +646,8 @@ namespace ATKINSMEC
                                 Exhaust = field(3),
                                 Use = field(4),
                                 Occupants = field(5),
-                                Units = field(6)
+                                Units = field(6),
+                                Balancing = field(7)
                             });
                         }
 

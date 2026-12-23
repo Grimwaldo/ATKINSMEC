@@ -373,7 +373,7 @@ namespace ATKINSMEC
                 return a == null && b == null;
 
             return a.FreshCategory == b.FreshCategory && a.ExhaustCategory == b.ExhaustCategory && a.Use == b.Use &&
-                   Same(a.Occupants, b.Occupants) && Same(a.Units, b.Units);
+                   Same(a.Occupants, b.Occupants) && Same(a.Units, b.Units) && Same(a.Balancing, b.Balancing);
         }
 
         private static bool Same(double? a, double? b)
@@ -392,6 +392,64 @@ namespace ATKINSMEC
             PutText(row, Layout.UseCol, chosen == null ? null : chosen.Use);
             PutNumber(row, Layout.OccupantsCol, chosen == null ? null : chosen.Occupants);
             PutNumber(row, Layout.UnitsCol, chosen == null ? null : chosen.Units);
+            PutBalancing(row, chosen == null ? null : chosen.Balancing);
+        }
+
+        // THE BALANCING % TYPED IN LEVELS AND ROOMS: into the row's cell, as
+        // a percentage - and, where the row's fresh air does not take the %
+        // yet (the office's own sheet, never exported by AUTOVENT), its
+        // fresh air and exhaust made as an export makes them
+        // (VENTBALANCE.Formulas), so the new values are what that export
+        // would work out. Not on a merged group's row: its first row holds
+        // the group's total, which an export builds from each room's own
+        // formula - one sheet made by AUTOVENT reads each room's % already.
+        // None chosen: the cells as the sheet had them.
+        private void PutBalancing(int row, double? fraction)
+        {
+            if (!VENTBALANCE.Ready(Layout))
+                return;
+
+            int fresh = Layout.FreshAirCol, exhaust = Layout.ExhaustAirCol, balancing = Layout.BalancingCol;
+
+            if (!fraction.HasValue)
+            {
+                Restore(row, balancing);
+                Restore(row, fresh);
+                Restore(row, exhaust);
+                RestoreFormat(row, balancing);
+                return;
+            }
+
+            Write(row, balancing, double.IsNaN(fraction.Value) ? 0d : fraction.Value);
+            Format(row, balancing, VENTBALANCE.Format);
+
+            if (TopOf(row, fresh) > 0 || TopOf(row, exhaust) > 0)
+                return;
+
+            try
+            {
+                var formulas = new string[_lastCol + 1];
+
+                foreach (int col in new[] { fresh, exhaust })
+                {
+                    if (!string.IsNullOrEmpty(_ws.Cells[row, col].Formula))
+                        formulas[col] = _ws.Cells[row, col].FormulaR1C1;
+                }
+
+                var before = (string[])formulas.Clone();
+
+                VENTBALANCE.Formulas(Layout, formulas);
+
+                foreach (int col in new[] { fresh, exhaust })
+                {
+                    if (formulas[col] != before[col] && !string.IsNullOrEmpty(formulas[col]))
+                        WriteFormula(row, col, formulas[col]);
+                }
+            }
+            catch
+            {
+                // the row's own formulas, then
+            }
         }
 
         private void PutText(int row, int col, string text)
@@ -434,6 +492,58 @@ namespace ATKINSMEC
                 cell.Formula = null;
 
             cell.Value = value;
+        }
+
+        // A formula (R1C1) in place of the cell's - the cell as it was kept
+        // first, as Write keeps it
+        private void WriteFormula(int row, int col, string formulaR1C1)
+        {
+            ExcelRange cell = _ws.Cells[row, col];
+
+            long at = Address(row, col);
+
+            if (!_original.ContainsKey(at))
+                _original[at] = new KeyValuePair<string, object>(cell.Formula, cell.Value);
+
+            cell.FormulaR1C1 = formulaR1C1;
+        }
+
+        // A cell's number format, the sheet's kept before its first change
+        private readonly Dictionary<long, string> _format = new Dictionary<long, string>();
+
+        private void Format(int row, int col, string format)
+        {
+            ExcelRange cell = _ws.Cells[row, col];
+
+            long at = Address(row, col);
+
+            try
+            {
+                if (!_format.ContainsKey(at))
+                    _format[at] = cell.Style.Numberformat.Format;
+
+                cell.Style.Numberformat.Format = format;
+            }
+            catch
+            {
+                // the look only
+            }
+        }
+
+        private void RestoreFormat(int row, int col)
+        {
+            string was;
+
+            if (!_format.TryGetValue(Address(row, col), out was))
+                return;
+
+            try
+            {
+                _ws.Cells[row, col].Style.Numberformat.Format = was;
+            }
+            catch
+            {
+            }
         }
 
         private void Restore(int row, int col)

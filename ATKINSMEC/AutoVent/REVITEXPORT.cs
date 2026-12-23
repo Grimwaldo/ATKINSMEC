@@ -445,6 +445,9 @@ namespace ATKINSMEC
                 }
             }
 
+            if (filled.ChosenBalancing > 0)
+                said.Append("\r\n\r\nAirflow for Balancing typed in Levels and rooms: " + filled.ChosenBalancing + " room(s) written.");
+
             said.Append("\r\n\r\nOccupancy categories: ");
 
             if (!VENTSETTINGS.Occupancy)

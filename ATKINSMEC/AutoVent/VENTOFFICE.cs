@@ -664,6 +664,7 @@ namespace ATKINSMEC
 
             result.Occupancy.Chosen = chosen.Chosen;
             result.Occupancy.ChosenMissing.UnionWith(chosen.ChosenMissing);
+            result.Occupancy.ChosenBalancing = chosen.ChosenBalancing;
 
             // ---- 9. The Total, and the SUMIFs under it --------------
             TotalOfSubTotals(ws, newTotal, lastCol, subRows);
