@@ -167,6 +167,12 @@ namespace ATKINSMEC
             public double ExhaustAir { get; set; }
             public double BalancingAir { get; set; }
 
+            // ...and the cell it comes from: its number (0.9 = 90 %; 0
+            // none) and as it reads - for a % typed over it in Levels and
+            // rooms (VENTFLOWS.BalancingField)
+            public double BalancingPercent { get; set; }
+            public string BalancingText { get; set; } = string.Empty;
+
             // MERGED ROOMS (VENTROWS.MergeAir): the address of the merge
             // its fresh air / extract cell is part of, when that merge runs
             // down more than one row - rows sharing one are one group, whose
@@ -474,6 +480,12 @@ namespace ATKINSMEC
                     double terminals = VENTBALANCE.ForTerminals(xlWorksheet, layout, i, value.FreshAir);
                     value.BalancingAir = value.FreshAir - terminals;
                     value.FreshAir = terminals;
+
+                    if (VENTBALANCE.Ready(layout))
+                    {
+                        value.BalancingPercent = VENTBALANCE.Percent(xlWorksheet, layout, i);
+                        value.BalancingText = TextAt(xlWorksheet, i, layout.BalancingCol);
+                    }
 
                     dict[key] = value;
                     rows.Add(new KeyValuePair<SpaceKey, AirData>(key, value));

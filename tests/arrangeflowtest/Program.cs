@@ -922,6 +922,136 @@ internal static class Program
         });
     }
 
+    // "AIRFLOW FOR BALANCING" TYPED HERE (user, 2026-12-23: "why cant i edit
+    // the values in the airflow for balancing column"): its cell among the
+    // sheet's columns opens a box like the occupants', the % kept on every
+    // picked room, the new values worked out with it. 1:2 has 40 L/s
+    // exhaust and the sheet's 80 % (35 L/s, the sheet's only); 2:3 none.
+    private static void BalancingTyped()
+    {
+        Console.WriteLine();
+        Console.WriteLine("the balancing % typed in the sheet's column");
+
+        Dictionary<string, VENTFLOWS.Sheet> rows = Sheet();
+        rows["1:2"] = S(0, 40);
+        rows["1:2"].Balancing = 35;
+        rows["1:2"].BalancingPercent = 0.8;
+        rows["1:2"].BalancingText = "80%";
+
+        VENTFLOWS.Formulas formulas = Formulas(rows);
+        formulas.Columns.Add(new VENTFLOWS.CalcColumn { Col = 38, Letter = "AL", Label = "Airflow for Balancing", Units = "%", Heading = "Airflow for Balancing / %" });
+        formulas.BalancingCol = 38;
+
+        // The stand-in's own sum: the % of the row's exhaust, rounded up to 5
+        Func<IDictionary<string, VENTARRANGE.RoomOccupancy>, Dictionary<string, VENTFLOWS.Calc>> occupancy = formulas.Calculate;
+
+        formulas.Calculate = chosen =>
+        {
+            Dictionary<string, VENTFLOWS.Calc> calc = occupancy(chosen);
+
+            foreach (KeyValuePair<string, VENTFLOWS.Calc> one in calc)
+            {
+                VENTFLOWS.Sheet row = rows[one.Key];
+                VENTARRANGE.RoomOccupancy mine;
+                chosen.TryGetValue(one.Key, out mine);
+
+                one.Value.Cells[38] = mine != null && mine.Balancing.HasValue ? VENTFLOWS.Percent(mine.Balancing.Value) : row.BalancingText;
+
+                if (one.Value.SheetCells != null)
+                    one.Value.SheetCells[38] = row.BalancingText;
+
+                double pct = mine != null && mine.Balancing.HasValue ? mine.Balancing.Value : row.BalancingPercent;
+                double extract = double.IsNaN(row.Air.Extract) ? 0 : row.Air.Extract;
+
+                one.Value.Balancing = pct > 0 && extract > 0 ? Math.Ceiling(pct * extract / 5) * 5 : 0;
+            }
+
+            return calc;
+        };
+
+        Run(Make(Carrying(), rows: rows, formulas: formulas), d =>
+        {
+            ListBox list = ListOf(d);
+
+            Border Balancing(string key) => CellOf(list, key, "calc", 1);
+
+            Check("the balancing cell can be typed in, the sheet's other columns not - '" + Balancing("1:2").Tag + "'",
+                "edit:balancing".Equals(Balancing("1:2").Tag) && !(CellOf(list, "1:2", "calc", 0).Tag is string t && t.StartsWith("edit:")) &&
+                Within<TextBlock>(Balancing("1:2")).First().Text == "80%");
+
+            Check("...headed as the sheet heads it, saying it can be changed",
+                HeadsShowing(d).Contains("Airflow for Balancing"));
+
+            // ---- one room: 50 %
+            Pick(list, "1:2");
+            Border cell = Balancing("1:2");
+            Call(d, "BeginEdit", Item(list, "1:2").Tag, VENTFLOWS.BalancingField, cell);
+
+            var box = cell.Child as TextBox;
+
+            Check("a click opens a box with the sheet's % in it - " + (box == null ? "none" : "'" + box.Text + "'"),
+                box != null && box.Text == "80%");
+
+            void Type(TextBox into, string text)
+            {
+                into.Text = text;
+                into.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(into), 0, System.Windows.Input.Key.Enter) { RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent });
+                Pump();
+            }
+
+            if (box != null)
+                Type(box, "50");
+
+            TextBlock shown = Within<TextBlock>(Balancing("1:2")).First();
+
+            Check("50 typed: kept as 50 %, shown blue - " + shown.Text,
+                _arrangement.Occupancy.ContainsKey("1:2") && _arrangement.Occupancy["1:2"].Balancing == 0.5 &&
+                shown.Text == VENTFLOWS.Percent(0.5) && shown.FontWeight == FontWeights.SemiBold && "Sheet: 80%".Equals(shown.ToolTip));
+
+            Check("...the new fresh air follows at once: 50 % of 40 = 20 - " + BlockOf(list, "1:2", "new")[0].Text,
+                BlockOf(list, "1:2", "new")[0].Text == "20" && BlockOf(list, "1:2", "sheet")[0].Text == "35");
+
+            Check("...said under the list", Field<TextBlock>(d, "_said").Text.Contains("1 with a balancing % typed"));
+
+            // ---- two rooms picked: 100 % on both
+            Pick(list, "1:2", "2:3");
+            cell = Balancing("2:3");
+            Call(d, "BeginEdit", Item(list, "2:3").Tag, VENTFLOWS.BalancingField, cell);
+
+            if (cell.Child is TextBox both)
+                Type(both, "100%");
+
+            Check("100% typed on a picked row: both picked rooms take it - " +
+                  string.Join(", ", _arrangement.Occupancy.Select(o => o.Key + " " + o.Value.Balancing)),
+                _arrangement.Occupancy.Count == 2 && _arrangement.Occupancy.Values.All(o => o.Balancing == 1));
+
+            Check("...2:3 with no exhaust: its own fresh air stands, and its cell says why",
+                BlockOf(list, "2:3", "new")[0].Text == "15" &&
+                (Within<TextBlock>(Balancing("2:3")).First().ToolTip as string ?? "").Contains("No exhaust"));
+
+            // ---- "Occupancy as the sheet" leaves the % typed
+            Call(d, "Chosen", new List<string> { "2:3" }, VENTFLOWS.OccupantsField, "6");
+            Pick(list, "2:3");
+            Call(d, "AsSheetPicked");
+
+            Check("Occupancy as the sheet: 2:3's occupants gone, its % kept",
+                _arrangement.Occupancy.ContainsKey("2:3") && !_arrangement.Occupancy["2:3"].HasOccupancy &&
+                _arrangement.Occupancy["2:3"].Balancing == 1);
+
+            // ---- emptied: the sheet's again
+            Pick(list, "1:2");
+            cell = Balancing("1:2");
+            Call(d, "BeginEdit", Item(list, "1:2").Tag, VENTFLOWS.BalancingField, cell);
+
+            if (cell.Child is TextBox emptied)
+                Type(emptied, "");
+
+            Check("emptied: the sheet's 80 % again - " + Within<TextBlock>(Balancing("1:2")).First().Text,
+                !_arrangement.Occupancy.ContainsKey("1:2") && Within<TextBlock>(Balancing("1:2")).First().Text == "80%" &&
+                BlockOf(list, "1:2", "new")[0].Text == "35");
+        });
+    }
+
     // A press as a person makes it, on a cell: the mouse's own event down
     // the tree - each element raises its left-button one from it
     private static void PressOn(UIElement on)
@@ -1872,6 +2002,9 @@ internal static class Program
         // THE OCCUPANCY CHOSEN HERE (user, 2026-10-26) - last: it shows every
         // column again
         Occupancy();
+
+        // "AIRFLOW FOR BALANCING" TYPED HERE (user, 2026-12-23)
+        BalancingTyped();
 
         Console.WriteLine();
         Console.WriteLine(_failed == 0 ? "all checks passed" : _failed + " check(s) FAILED");

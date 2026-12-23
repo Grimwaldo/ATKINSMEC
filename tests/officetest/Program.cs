@@ -64,6 +64,7 @@ internal static class Program
         AddToOfficeTest(template);
         AddToBareTest(template);
         BalancingTests(template);
+        BalancingTypedTests(template);
         RefusalTests(template);
 
         Console.WriteLine();
@@ -3511,6 +3512,236 @@ internal static class Program
                   At("106") == "50" && At("108") == "35",
                   "...the office's 40 back; every other room as before - 110 " + At("110") + ", 101 " + At("101") + ", 104/105 " +
                   At("104") + "/" + At("105") + ", 106 " + At("106") + ", 108 " + At("108"));
+        }
+    }
+
+    // "AIRFLOW FOR BALANCING" TYPED IN LEVELS AND ROOMS (user, 2026-12-23:
+    // "why cant i edit the values in the airflow for balancing column"; then
+    // the % "written back ... when selecting the option a new workbook.... or
+    // add a new worksheet...."). Runs after BalancingTests, on its workbooks.
+    static void BalancingTypedTests(byte[] template)
+    {
+        Console.WriteLine();
+        Console.WriteLine("== Airflow for Balancing typed in Levels and rooms: new values, a new workbook, an added worksheet");
+
+        // ---- as typed: Excel's way into a 0% cell
+        Check(VENTFLOWS.ReadPercent("90") == 0.9 && VENTFLOWS.ReadPercent("90%") == 0.9 && VENTFLOWS.ReadPercent("0.9") == 0.9 &&
+              VENTFLOWS.ReadPercent("112.5 %") == 1.125 && VENTFLOWS.ReadPercent("0") == 0 &&
+              VENTFLOWS.ReadPercent("abc") == null && VENTFLOWS.ReadPercent("-5") == null && VENTFLOWS.ReadPercent("%") == null &&
+              double.IsNaN(VENTFLOWS.ReadPercent("").Value),
+              "a % read as Excel reads it into a 0% cell: 90, 90% and 0.9 are 90 %; a negative, a word, nothing - refused");
+
+        Check(VENTFLOWS.Percent(0.9) == 0.9.ToString("0%", System.Globalization.CultureInfo.CurrentCulture) &&
+              VENTFLOWS.Percent(1.125) == (112.5).ToString("0.##", System.Globalization.CultureInfo.CurrentCulture) + "%",
+              "...shown as the cell shows it: " + VENTFLOWS.Percent(0.9) + ", " + VENTFLOWS.Percent(1.125));
+
+        // ---- chosen: empty is the sheet's again, the sheet's own % follows
+        // the sheet, 0 is none; the occupancy beside it untouched
+        var work = new VENTARRANGE.Arrangement();
+        var row = new VENTFLOWS.Sheet { BalancingPercent = 0.8, BalancingText = "80%" };
+
+        Check(VENTFLOWS.Choose(work, "1:1", VENTFLOWS.OccupantsField, "5", row) &&
+              VENTFLOWS.Choose(work, "1:1", VENTFLOWS.BalancingField, "50", row) &&
+              work.Occupancy["1:1"].Balancing == 0.5 && work.Occupancy["1:1"].Occupants == 5 &&
+              VENTFLOWS.Effective(work, "1:1", VENTFLOWS.BalancingField, row) == VENTFLOWS.Percent(0.5),
+              "50 typed beside 5 occupants: 50 %, the occupants kept - " + VENTFLOWS.Effective(work, "1:1", VENTFLOWS.BalancingField, row));
+
+        Check(!VENTFLOWS.Choose(work, "1:1", VENTFLOWS.BalancingField, "lots", row) && work.Occupancy["1:1"].Balancing == 0.5,
+              "a % that is not one is refused, the choice as it was");
+
+        Check(VENTFLOWS.Choose(work, "1:1", VENTFLOWS.BalancingField, "80%", row) && !work.Occupancy["1:1"].Balancing.HasValue &&
+              work.Occupancy["1:1"].Occupants == 5 && work.Occupancy["1:1"].HasOccupancy,
+              "the sheet's own 80 % typed: it follows the sheet again");
+
+        Check(VENTFLOWS.Choose(work, "1:1", VENTFLOWS.BalancingField, "0", row) && work.Occupancy["1:1"].Balancing == 0 &&
+              VENTFLOWS.Choose(work, "1:1", VENTFLOWS.OccupantsField, null, row) &&
+              work.Occupancy.ContainsKey("1:1") && !work.Occupancy["1:1"].HasOccupancy,
+              "0 typed: none, kept as a choice - and kept with no occupancy chosen");
+
+        Check(VENTFLOWS.Choose(work, "1:1", VENTFLOWS.BalancingField, null, row) && !work.Occupancy.ContainsKey("1:1"),
+              "emptied: the sheet's again - nothing left chosen");
+
+        var old = new VENTFLOWS.Sheet { BalancingPercent = 45, BalancingText = "45" };
+
+        Check(VENTFLOWS.Choose(work, "1:2", VENTFLOWS.BalancingField, "45", old) && work.Occupancy["1:2"].Balancing == 0.45,
+              "45 typed over an AIRFLOW of 45 left from before: 45 %, a choice - not the sheet's");
+
+        // ---- the new values, by the sheet's own formulas (VENTWHATIF)
+        string typed = Path.Combine(Out, "balancing-typed.xlsx");
+        string oldPath = Path.Combine(Out, "balancing-old.xlsx");
+
+        VENTSHEET.sheetpath = typed;
+        VENTSHEET.sheetname = "Vent";
+        new VENTSHEET().excelsheet();
+
+        VENTSHEET.AirData Air(string number) => VENTSHEET.LoadedRows.First(r => r.Key.RoomNumber == number).Value;
+
+        Check(Air("101").BalancingPercent == 0.8 && Air("101").BalancingText == "80%" && Air("103").BalancingPercent == 0 &&
+              Air("103").BalancingText == "",
+              "the sheet's % read beside each row: 101 " + Air("101").BalancingText + ", 103 '" + Air("103").BalancingText + "'");
+
+        int r101 = Air("101").Row, r103 = Air("103").Row, r106 = Air("106").Row, r107 = Air("107").Row;
+
+        using (VENTWHATIF w = VENTWHATIF.Open(typed, "Vent", out string trouble))
+        {
+            Check(w != null, "the copy opens" + (trouble == null ? "" : " - " + trouble));
+
+            if (w == null)
+                return;
+
+            int al = w.Layout.BalancingCol;
+
+            Dictionary<int, VENTFLOWS.Calc> calc = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy>
+            {
+                [r101] = new VENTARRANGE.RoomOccupancy { Balancing = 0.5 }
+            });
+
+            //   50 % of the toilet's 85 L/s exhaust = 42.5 -> 45
+            Check(calc[r101].Balancing == 45 && calc[r101].Air.Fresh == 0 && calc[r101].Air.Extract == 85 &&
+                  calc[r101].Cells[al] == "50%" && calc[r101].SheetCells[al] == "80%",
+                  "50 % in the toilet: 45 L/s fresh air, all the sheet's; the cell reads 50%, the sheet's 80% beside it - " +
+                  calc[r101].Balancing + " / " + calc[r101].Air.Fresh + ", '" + calc[r101].Cells[al] + "'");
+
+            //   ...then 60 %, nothing else changed: 51 -> 55
+            calc = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy>
+            {
+                [r101] = new VENTARRANGE.RoomOccupancy { Balancing = 0.6 }
+            });
+
+            Check(calc[r101].Balancing == 55 && calc[r101].Cells[al] == "60%",
+                  "...then 60 %: 55 L/s - " + calc[r101].Balancing + ", '" + calc[r101].Cells[al] + "'");
+
+            calc = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy>
+            {
+                [r107] = new VENTARRANGE.RoomOccupancy { Balancing = 1 },
+                [r103] = new VENTARRANGE.RoomOccupancy { Balancing = 0.9 }
+            });
+
+            //   107 in a merged fresh air pair with 106: 100 % of its 25 -> 25,
+            //   the pair's 30 + 25 = 55 in the sheet, 30 to terminals
+            Check(calc[r106].Balancing == 25 && calc[r106].Air.Fresh == 30 && calc[r101].Balancing == 70 && calc[r101].SheetCells == null,
+                  "100 % in WC 3 of a merged pair: the pair's balancing 25 (was 20), 30 still to terminals; the toilet the sheet's again - " +
+                  calc[r106].Balancing + " / " + calc[r106].Air.Fresh + ", 101 " + calc[r101].Balancing);
+
+            Check(calc[r103].Balancing == 0 && calc[r103].Air.Fresh == 30,
+                  "90 % in the office with no exhaust: its own 30 L/s stands - " + calc[r103].Air.Fresh + " (" + calc[r103].Balancing + ")");
+
+            calc = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy> { [r101] = new VENTARRANGE.RoomOccupancy { Balancing = 0 } });
+
+            Check(calc[r101].Balancing == 0 && calc[r101].Cells[al] == "0%" && calc[r106].Balancing == 20,
+                  "0 % in the toilet: no balancing air, its own fresh air (" + calc[r101].Air.Fresh + "); the pair back to 20");
+
+            calc = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy>());
+
+            Check(calc[r101].Balancing == 70 && calc[r101].Cells[al] == "80%" && calc[r106].Balancing == 20 && calc[r103].Air.Fresh == 30,
+                  "nothing typed: every row as the sheet has it again - 70, 80%, 20, 30");
+        }
+
+        // ---- a sheet from before the %: the office's own formulas, an
+        // airflow of 120 in the cell and "Over-ride" Yes - the row made as an
+        // export makes it, so the new values are what that export works out
+        VENTSHEET.sheetpath = oldPath;
+        VENTSHEET.sheetname = "Vent";
+        new VENTSHEET().excelsheet();
+
+        int o101 = Air("101").Row;
+
+        using (VENTWHATIF w = VENTWHATIF.Open(oldPath, "Vent", out string trouble))
+        {
+            Dictionary<int, VENTFLOWS.Calc> calc = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy>());
+
+            Check(calc[o101].Air.Extract == 120 && calc[o101].Balancing == 0,
+                  "the old sheet as it is: 120 L/s exhaust from the airflow in the cell, no balancing - " + calc[o101].Air.Extract);
+
+            calc = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy> { [o101] = new VENTARRANGE.RoomOccupancy { Balancing = 0.5 } });
+
+            //   the air changes alone, 50 L/s; 50 % of it, 25
+            Check(calc[o101].Air.Extract == 50 && calc[o101].Balancing == 25 && calc[o101].Air.Fresh == 0,
+                  "50 % typed: the exhaust its air changes alone (50), the fresh air 50 % of it (25) - " +
+                  calc[o101].Air.Extract + ", " + calc[o101].Balancing + " / " + calc[o101].Air.Fresh);
+
+            calc = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy>());
+
+            Check(calc[o101].Air.Extract == 120 && calc[o101].Balancing == 0,
+                  "...taken away: the row's own formulas back, 120 again - " + calc[o101].Air.Extract);
+
+            calc = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy> { [o101] = new VENTARRANGE.RoomOccupancy { Balancing = 0.5 } });
+
+            Check(calc[o101].Air.Extract == 50 && calc[o101].Balancing == 25,
+                  "...and typed again, worked out again the same - " + calc[o101].Air.Extract + ", " + calc[o101].Balancing);
+        }
+
+        Check(File.Exists(oldPath) && new ExcelPackage(new FileInfo(oldPath)).Workbook.Worksheets["Vent"]
+                  .Cells[o101, VENTSHEET.DetectLayout(new ExcelPackage(new FileInfo(oldPath)).Workbook.Worksheets["Vent"], false).BalancingCol].Value is double v120 && v120 == 120,
+              "the imported workbook itself never written - its 120 still there");
+
+        // ---- a new workbook, and a worksheet added: the % typed written
+        //   101 toilet 60 %, 102 store 0 % (none), 103 office occupancy only,
+        //   104 unticked (kept), 106 + 107 a merged fresh air pair, 80 % on 107
+        VENTTEMPLATE.Room Typed(string key, string name, string number, double area, double? pct, bool keep = false)
+        {
+            VENTTEMPLATE.Room r = Rm(key, name, number, area, keep);
+            r.Occupancy = new VENTARRANGE.RoomOccupancy { Balancing = pct };
+            return r;
+        }
+
+        VENTTEMPLATE.Room office = Rm("9:3", "OFFICE", "103", 20);
+        office.Occupancy = new VENTARRANGE.RoomOccupancy { Occupants = 4 };
+
+        VENTTEMPLATE.Room office2 = Rm("9:6", "OFFICE 2", "106", 20), wc3 = Typed("9:7", "WC 3", "107", 5, 0.8);
+        office2.Merge = wc3.Merge = "9:6";
+
+        var levels = new List<VENTTEMPLATE.Level>
+        {
+            L("LEVEL 01", 0, Typed("9:1", "TOILET", "101", 10, 0.6), Typed("9:2", "STORE", "102", 10, 0), office,
+                             Typed("9:4", "OFFICE 4", "104", 20, 0.9, true), office2, wc3)
+        };
+
+        string made = Path.Combine(Out, "balancing-chosen.xlsx");
+        string added = Path.Combine(Out, "balancing-chosen-added.xlsx");
+
+        VENTOFFICE.Result newBook = VENTOFFICE.NewWorkbook(template, Job("Vent", levels, null), made);
+        VENTOFFICE.Result addSheet = VENTOFFICE.AddTo(template, Source, Job("Typed", levels, null), added);
+
+        Check(newBook.Occupancy.ChosenBalancing == 3 && addSheet.Occupancy.ChosenBalancing == 3 && newBook.Occupancy.Chosen == 1,
+              "three rooms given their % in each (the unticked one not); the office's occupancy apart - " +
+              newBook.Occupancy.ChosenBalancing + " / " + addSheet.Occupancy.ChosenBalancing + ", occupancy " + newBook.Occupancy.Chosen);
+
+        foreach (string path in new[] { made, added })
+        {
+            string label = path == made ? "new workbook" : "added worksheet";
+
+            using (var p = new ExcelPackage(new FileInfo(path)))
+            {
+                ExcelWorksheet ws = p.Workbook.Worksheets[path == made ? "Vent" : "Typed"];
+                VENTSHEET.SheetLayout layout = VENTSHEET.DetectLayout(ws, false);
+
+                object At(string number) => ws.Cells[RowOf(ws, layout, number), layout.BalancingCol].Value;
+
+                Check(At("101") is double a && a == 0.6 && ws.Cells[RowOf(ws, layout, "101"), layout.BalancingCol].Text == "60%" &&
+                      At("102") is double b && b == 0 && At("103") == null && At("104") == null && At("107") is double c && c == 0.8,
+                      label + ": 60% in the toilet, 0% in the store, none in the office or the unticked room, 80% in WC 3 - " +
+                      ws.Cells[RowOf(ws, layout, "101"), layout.BalancingCol].Text + ", " + ws.Cells[RowOf(ws, layout, "102"), layout.BalancingCol].Text);
+
+                int ach = Enumerable.Range(1, ws.Dimension.End.Column).First(col =>
+                    Enumerable.Range(1, layout.HeaderEndRow).Any(r => ws.Cells[r, col].Text.Contains("Air Changes")));
+                int alternate = layout.FreshAirCol - 2;
+
+                ws.Cells[RowOf(ws, layout, "101"), ach].Value = 10d;
+                ws.Cells[RowOf(ws, layout, "102"), ach].Value = 10d;
+                ws.Cells[RowOf(ws, layout, "102"), alternate].Value = 15d;
+                ws.Cells[RowOf(ws, layout, "106"), alternate].Value = 30d;
+                ws.Cells[RowOf(ws, layout, "107"), ach].Value = 6d;
+
+                p.Workbook.Calculate();
+
+                string Fresh(string number) => ws.Cells[RowOf(ws, layout, number), layout.FreshAirCol].Text;
+
+                //   60 % of 85 = 51 -> 55; 0 %: the store's own 15; 30 + 80 % of 25
+                Check(Fresh("101") == "55" && Fresh("102") == "15" && Fresh("106") == "50",
+                      label + ": the sheet works the % out - 60 % of 85 is 55, the store's own 15, the pair 30 + 20 = 50 - " +
+                      Fresh("101") + ", " + Fresh("102") + ", " + Fresh("106"));
+            }
         }
     }
 

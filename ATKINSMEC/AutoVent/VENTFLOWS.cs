@@ -53,6 +53,12 @@ namespace ATKINSMEC
             // together.
             public double Balancing;
 
+            // ...and the % in that cell, as a fraction (0.9; 0 none) and as
+            // it reads ("90%") - what a % typed in Levels and rooms is put
+            // beside (BalancingField)
+            public double BalancingPercent;
+            public string BalancingText = string.Empty;
+
             // What explains its air (VENTSHEET.AirData), read only: the two
             // occupancy categories ("" blank) - and, where one is blank,
             // what an export would fill it with (VENTOCCUPANCY; null none) -
@@ -99,6 +105,14 @@ namespace ATKINSMEC
         public const string UseField = "use";
         public const string OccupantsField = "occupants";
         public const string UnitsField = "units";
+
+        // "AIRFLOW FOR BALANCING", TYPED HERE (user, 2026-12-23: "why cant i
+        // edit the values in the airflow for balancing column"): its cell
+        // among the sheet's columns (Formulas.BalancingCol) is the one that
+        // can be changed - a % of the room's exhaust (VENTBALANCE), worked
+        // into the new values like the occupancy, written by a new workbook
+        // or an added worksheet, never into the imported sheet
+        public const string BalancingField = "balancing";
 
         // Another column of the sheet's calculation, as the sheet heads it
         public class CalcColumn
@@ -159,6 +173,11 @@ namespace ATKINSMEC
             // with (Calculate null); null with a sheet
             public Dictionary<string, Sheet> Blank;
 
+            // The sheet's "Airflow for Balancing" column, the one of Columns
+            // a % is typed in (VENTBALANCE.Ready: it and the two airflows
+            // found); 0 none
+            public int BalancingCol;
+
             public Func<IDictionary<string, VENTARRANGE.RoomOccupancy>, Dictionary<string, Calc>> Calculate;
         }
 
@@ -175,6 +194,7 @@ namespace ATKINSMEC
                 case UseField: return sheet.Use ?? string.Empty;
                 case OccupantsField: return Figure(sheet.Occupants);
                 case UnitsField: return Figure(sheet.Units);
+                case BalancingField: return sheet.BalancingText ?? string.Empty;
                 default: return string.Empty;
             }
         }
@@ -192,8 +212,36 @@ namespace ATKINSMEC
                 case UseField: return chosen.Use;
                 case OccupantsField: return chosen.Occupants.HasValue ? Figure(chosen.Occupants.Value) : null;
                 case UnitsField: return chosen.Units.HasValue ? Figure(chosen.Units.Value) : null;
+                case BalancingField: return chosen.Balancing.HasValue ? Percent(chosen.Balancing.Value) : null;
                 default: return null;
             }
+        }
+
+        // A fraction as the sheet's "0%" cell shows it: 0.9 "90%", 1.125
+        // "112.5%"
+        public static string Percent(double fraction)
+        {
+            return double.IsNaN(fraction) ? string.Empty
+                 : Math.Round(fraction * 100, 2).ToString("0.##", CultureInfo.CurrentCulture) + "%";
+        }
+
+        // A % as typed, as Excel takes it into a cell formatted 0%: "90%" or
+        // "90" is 0.9, and so is "0.9" - under 1 it is a fraction already.
+        // Empty or "-": NaN. Null for anything else - a negative too.
+        public static double? ReadPercent(string text)
+        {
+            string t = (text ?? string.Empty).Trim();
+            bool sign = t.EndsWith("%", StringComparison.Ordinal);
+
+            if (sign)
+                t = t.Substring(0, t.Length - 1).Trim();
+
+            double? value = Read(t);
+
+            if (value == null || double.IsNaN(value.Value))
+                return sign ? null : value;
+
+            return sign || value.Value >= 1 ? value.Value / 100 : value.Value;
         }
 
         // A count as the window shows it: "" for none
@@ -223,6 +271,37 @@ namespace ATKINSMEC
             chosen = arrangement.Occupancy.TryGetValue(key, out chosen) ? chosen.Copy() : new VENTARRANGE.RoomOccupancy();
 
             string value = text == null ? null : text.Trim();
+
+            // THE BALANCING %: empty is the sheet's again; 0 none (the room's
+            // own fresh air); the sheet's own % follows the sheet. Put beside
+            // the cell's number, not its text - an airflow left in it from
+            // before the column was a % (45) is not 45 %.
+            if (field == BalancingField)
+            {
+                double? fraction = null;
+
+                if (value != null && value.Length > 0)
+                {
+                    fraction = ReadPercent(value);
+
+                    if (fraction == null || double.IsNaN(fraction.Value) || double.IsInfinity(fraction.Value))
+                        return false;
+
+                    double own = sheet == null ? 0 : sheet.BalancingPercent;
+
+                    if (sheet != null && !sheet.NoSheet && Math.Abs(fraction.Value - own) < 1e-9)
+                        fraction = null;
+                }
+
+                chosen.Balancing = fraction;
+
+                if (chosen.IsEmpty)
+                    arrangement.Occupancy.Remove(key);
+                else
+                    arrangement.Occupancy[key] = chosen;
+
+                return true;
+            }
 
             if (value != null && Same(value, SheetText(sheet, field), field))
                 value = null;

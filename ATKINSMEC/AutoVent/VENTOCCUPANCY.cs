@@ -790,6 +790,9 @@ namespace ATKINSMEC
             // ...and the categories chosen that the sheet's list has not got
             public HashSet<string> ChosenMissing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+            // Rooms given the "Airflow for Balancing" % typed there
+            public int ChosenBalancing;
+
             // Apartments given their bedrooms and occupants, and how many
             // people in all (Dwellings)
             public int Apartments;
@@ -1032,6 +1035,30 @@ namespace ATKINSMEC
 
                 if (took)
                     rooms++;
+
+                // The balancing % typed (user, 2026-12-23: written "when
+                // selecting the option a new workbook.... or add a new
+                // worksheet...."): a fraction in a 0% cell, as typing 90
+                // there gives; 0 none, the room's own fresh air
+                if (chosen.Balancing.HasValue && VENTBALANCE.Ready(layout))
+                {
+                    double fraction = double.IsNaN(chosen.Balancing.Value) ? 0 : chosen.Balancing.Value;
+
+                    ExcelRange cell = ws.Cells[row.Key, layout.BalancingCol];
+
+                    Overwrite(cell, fraction);
+
+                    try
+                    {
+                        cell.Style.Numberformat.Format = VENTBALANCE.Format;
+                    }
+                    catch
+                    {
+                        // the look only
+                    }
+
+                    filled.ChosenBalancing++;
+                }
             }
 
             filled.Chosen += rooms;

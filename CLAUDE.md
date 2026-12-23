@@ -434,7 +434,19 @@ plain status lines.
   unit, a sign-off ("Calc. by", initials, dates) or a formula written out
   ("Rp x N1 + Ra x A"; a bracketed one after a name left off), over two
   lines, letter + unit under it; amber where not the sheet's. Off in
-  Columns... as one.
+  Columns... as one. **Airflow for Balancing is the one typed in** (user,
+  2026-12-23: "why cant i edit the values in the airflow for balancing
+  column"; written "when selecting the option a new workbook.... or add
+  a new worksheet...."): one click opens a box like Occupants' (every
+  picked room; 90, 90% or 0.9 = 90 %, Excel's way; 0 = none; EMPTY = the
+  sheet's again), blue, "Sheet: X" on hover. Kept as
+  `RoomOccupancy.Balancing` (not occupancy: `HasOccupancy`, Occupancy as
+  the sheet leaves it), saved as the `roomoccupancy` line's 7th field;
+  worked out in the copy (`VENTWHATIF.PutBalancing`: the cell as 0%, and
+  a row whose fresh air does not read the % yet - the office's own sheet -
+  made as an export makes it, `VENTBALANCE.Formulas`; not on a merged
+  row); written by a NEW WORKBOOK or ADDED WORKSHEET only
+  (`VENTOCCUPANCY.Chosen`, `Filled.ChosenBalancing`), never by an update.
 - **Columns...** (`VENTCOLUMNS`, per PERSON in
   `%AppData%\ATKINSMEC\autovent_columns.txt`, each key on / off so a new
   one takes its default): Notes, Room m² m, Sheet m², Occupancy
