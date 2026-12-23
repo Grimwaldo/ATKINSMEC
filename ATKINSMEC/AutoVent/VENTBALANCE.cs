@@ -24,7 +24,12 @@ namespace ATKINSMEC
     //   - the fresh air used (AA - what AUTOVENT writes to fresh air
     //     terminals) is CEILING(% x the room's total exhaust, 5) when the
     //     cell holds a number above 0, whatever ASHRAE gives - else as
-    //     before (Formulas);
+    //     before (Formulas). Below 100 % the room is negative, above it
+    //     positive (user, 2026-12-15: "above 100% should be considered a
+    //     positive pressure for the room"). A ROOM WITH NO EXHAUST keeps
+    //     its own fresh air (agreed 2026-12-15 - 110 % of nothing had made
+    //     an office's fresh air 0); sheets made 8-15 Dec without that test
+    //     are given it by their next update (Upgrade);
     //   - the total exhaust no longer reads the cell, so the percentage
     //     never reaches a terminal; "Over-ride ASHRAE Value?" Yes still
     //     means the air changes alone;
@@ -54,9 +59,11 @@ namespace ATKINSMEC
         public class Done
         {
             // The room formulas: the fresh air reads the cell, the exhaust
-            // no longer does
+            // no longer does; a fresh air formula of 8-15 Dec given the "no
+            // exhaust" test
             public bool Fresh;
             public bool ExhaustFreed;
+            public bool Upgraded;
 
             // The unit under the heading made %
             public bool Unit;
@@ -75,7 +82,7 @@ namespace ATKINSMEC
         {
             return "Airflow for Balancing (" + done.Balancing + ") is a % of the room's total exhaust (" +
                    done.Exhaust + "): a % typed there makes the room's fresh air (" + done.FreshAir +
-                   ") that much, rounded up to 5 L/s. The exhaust does not read it, so no terminal is given it.";
+                   ") that much, rounded up to 5 L/s - not in a room with no exhaust. The exhaust does not read it, so no terminal is given it.";
         }
 
         public const string Format = "0%";
@@ -134,33 +141,86 @@ namespace ATKINSMEC
                 }
             }
 
-            // The fresh air: the percentage first, the sheet's own formula
-            // after it
+            // The fresh air: the percentage first - where the room has an
+            // exhaust - the sheet's own formula after it
             string fresh = formulasR1C1[layout.FreshAirCol];
 
-            if (!string.IsNullOrEmpty(fresh) && !Reads(layout, fresh))
+            if (!string.IsNullOrEmpty(fresh))
             {
-                // SUM, not N: EPPlus, which works out a sheet never opened
-                // in Excel, makes N() of an empty cell #VALUE!
-                string pct = "SUM(" + Ref(layout.BalancingCol - layout.FreshAirCol) + ")";
-                string ex = "SUM(" + Ref(layout.ExhaustAirCol - layout.FreshAirCol) + ")";
+                string upgraded = Upgrade(layout, fresh);
 
-                formulasR1C1[layout.FreshAirCol] =
-                    "IF(" + pct + ">0,CEILING(" + pct + "*" + ex + ",5)," + fresh.TrimStart('=', '+') + ")";
-
-                done.Fresh = true;
+                if (upgraded != fresh)
+                {
+                    formulasR1C1[layout.FreshAirCol] = upgraded;
+                    done.Upgraded = true;
+                }
+                else if (!Reads(layout, fresh))
+                {
+                    formulasR1C1[layout.FreshAirCol] = Taken(layout) + fresh.TrimStart('=', '+') + ")";
+                    done.Fresh = true;
+                }
             }
 
             return done;
         }
 
+        // SUM, not N: EPPlus, which works out a sheet never opened in Excel,
+        // makes N() of an empty cell #VALUE!
+        private static string PercentRef(VENTSHEET.SheetLayout layout)
+        {
+            return "SUM(" + Ref(layout.BalancingCol - layout.FreshAirCol) + ")";
+        }
+
+        private static string ExhaustRef(VENTSHEET.SheetLayout layout)
+        {
+            return "SUM(" + Ref(layout.ExhaustAirCol - layout.FreshAirCol) + ")";
+        }
+
+        // The start of the fresh air formula: the % of the exhaust, when
+        // there is a % and an exhaust
+        private static string Taken(VENTSHEET.SheetLayout layout)
+        {
+            string pct = PercentRef(layout), ex = ExhaustRef(layout);
+
+            return "IF(AND(" + pct + ">0," + ex + ">0),CEILING(" + pct + "*" + ex + ",5),";
+        }
+
+        // ...as made 8-15 Dec 2026: no test of the exhaust, so 110 % of none
+        // was a fresh air of 0
+        private static string TakenBefore(VENTSHEET.SheetLayout layout)
+        {
+            string pct = PercentRef(layout), ex = ExhaustRef(layout);
+
+            return "IF(" + pct + ">0,CEILING(" + pct + "*" + ex + ",5),";
+        }
+
+        // A fresh air formula (R1C1) of 8-15 Dec given the exhaust test; any
+        // other as it is
+        public static string Upgrade(VENTSHEET.SheetLayout layout, string freshR1C1)
+        {
+            if (!Ready(layout) || string.IsNullOrEmpty(freshR1C1))
+                return freshR1C1;
+
+            string before = TakenBefore(layout);
+            string formula = freshR1C1.TrimStart('=', '+');
+
+            return formula.StartsWith(before, StringComparison.OrdinalIgnoreCase)
+                ? Taken(layout) + formula.Substring(before.Length)
+                : freshR1C1;
+        }
+
         // Whether a fresh air formula (R1C1, on its own row) takes the
-        // percentage - a row made since this change
+        // percentage - a row made since 2026-12-08, with the exhaust test or
+        // without it
         public static bool Reads(VENTSHEET.SheetLayout layout, string freshR1C1)
         {
-            return Ready(layout) && !string.IsNullOrEmpty(freshR1C1) &&
-                   freshR1C1.IndexOf("IF(SUM(" + Ref(layout.BalancingCol - layout.FreshAirCol) + ")>0,",
-                                     StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!Ready(layout) || string.IsNullOrEmpty(freshR1C1))
+                return false;
+
+            string pct = PercentRef(layout);
+
+            return freshR1C1.IndexOf("IF(" + pct + ">0,", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   freshR1C1.IndexOf("IF(AND(" + pct + ">0,", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         // The rows written: their balancing cells a percentage
@@ -236,8 +296,11 @@ namespace ATKINSMEC
             {
                 if (group == null)
                 {
-                    // On its own: all of it, when its formula takes the %
-                    if (Percent(ws, layout, row) > 0 && Reads(layout, ws.Cells[row, layout.FreshAirCol].FormulaR1C1))
+                    // On its own: all of it, when its formula takes the % -
+                    // and it has an exhaust to take it of (none: its own
+                    // fresh air, the terminals')
+                    if (Percent(ws, layout, row) > 0 && Reads(layout, ws.Cells[row, layout.FreshAirCol].FormulaR1C1) &&
+                        OwnExhaustAir(ws, layout, row) > 0)
                         off = fresh;
                 }
                 else

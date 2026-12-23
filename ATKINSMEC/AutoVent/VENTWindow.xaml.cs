@@ -1413,6 +1413,7 @@ namespace ATKINSMEC
                 var row = new VENTFLOWS.Sheet
                 {
                     Air = new VENTFLOWS.Air { Fresh = air.Value.FreshAir, Extract = air.Value.ExhaustAir },
+                    Balancing = air.Value.BalancingAir,
                     FreshCategory = air.Value.FreshCategory ?? string.Empty,
                     ExhaustCategory = air.Value.ExhaustCategory ?? string.Empty,
                     Occupants = air.Value.Occupants,
@@ -1590,7 +1591,7 @@ namespace ATKINSMEC
 
             return new VENTFLOWS.Formulas
             {
-                Columns = whatIf.ColumnsFor(rowOf.Values),
+                Columns = rowOf.Count == 0 ? new List<VENTFLOWS.CalcColumn>() : whatIf.Columns,
                 FreshChoices = whatIf.FreshChoices(sample),
                 ExhaustChoices = whatIf.ExhaustChoices(sample),
                 UseChoices = whatIf.UseChoices(sample),

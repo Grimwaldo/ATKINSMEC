@@ -34,7 +34,7 @@ namespace ATKINSMEC
 
         public VENTSHEET.SheetLayout Layout { get; private set; }
 
-        // The calculation's other columns, as the sheet heads them
+        // The sheet's other columns, as it heads them (ReadColumns)
         public List<VENTFLOWS.CalcColumn> Columns { get; private set; }
 
         // Each row as the sheet has it - what a row with no choice reads as
@@ -114,9 +114,14 @@ namespace ATKINSMEC
         // The columns
         // ==================================================
 
-        // EVERY OTHER COLUMN OF THE CALCULATION: after the Space block, up to
-        // the last headed one - not those shown already (number, area, the
-        // inputs, the two airflows), not a hidden one, not the model ID
+        // EVERY OTHER COLUMN OF THE SHEET: after the Space block, up to the
+        // last headed one - not those shown already (number, area, the
+        // inputs, the two airflows), not a hidden one, not the model ID.
+        // Typed and empty ones too (user, 2026-12-14: "i cant see the
+        // airflow for balancing column in the levels and rooms window, also
+        // many columns from excel sheet are missing") - from 2026-10-28 only
+        // those a formula worked out had been shown: height, bedrooms, air
+        // changes, over-ride, balancing and remarks were left out.
         private List<VENTFLOWS.CalcColumn> ReadColumns()
         {
             var columns = new List<VENTFLOWS.CalcColumn>();
@@ -156,25 +161,6 @@ namespace ATKINSMEC
             }
 
             return columns;
-        }
-
-        // THE CALCULATION SHOWN for these rows - the rooms' own: a column one
-        // of them works out (a formula) and shows something in. Not one
-        // typed by hand (height, bedrooms, remarks), nor one empty all the
-        // way down (user, 2026-10-28: "many columns are empty").
-        public List<VENTFLOWS.CalcColumn> ColumnsFor(IEnumerable<int> rows)
-        {
-            List<int> mine = (rows ?? Enumerable.Empty<int>()).Where(r => _asSheet.ContainsKey(r)).Distinct().ToList();
-
-            return Columns.Where(c => mine.Any(r => WorkedOut(r, c.Col))).ToList();
-        }
-
-        private bool WorkedOut(int row, int col)
-        {
-            string text;
-
-            return !string.IsNullOrEmpty(_ws.Cells[row, col].Formula) &&
-                   _asSheet[row].Cells.TryGetValue(col, out text) && !string.IsNullOrWhiteSpace(text);
         }
 
         // What a column is called: its own heading - the lowest part that is
@@ -350,6 +336,7 @@ namespace ATKINSMEC
                     VENTFLOWS.Calc kept = row.Value.Copy();
 
                     kept.Air = live.Air;
+                    kept.Balancing = live.Balancing;
                     kept.FreshError = live.FreshError;
                     kept.ExtractError = live.ExtractError;
 
@@ -500,7 +487,10 @@ namespace ATKINSMEC
             string error;
 
             // Less any balancing air - the sheet's only (VENTBALANCE)
-            calc.Air.Fresh = VENTBALANCE.ForTerminals(_ws, Layout, row, Number(row, Layout.FreshAirCol, out error));
+            double whole = Number(row, Layout.FreshAirCol, out error);
+
+            calc.Air.Fresh = VENTBALANCE.ForTerminals(_ws, Layout, row, whole);
+            calc.Balancing = Math.Max(0, whole - calc.Air.Fresh);
             calc.FreshError = error;
 
             calc.Air.Extract = Number(row, Layout.ExhaustAirCol, out error);

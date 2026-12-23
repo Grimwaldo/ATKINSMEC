@@ -275,6 +275,43 @@ uncheck the elec. rooms and IDF rooms automatically from the list", then
   arch model → List rooms - ELEC / IDF rooms unchecked; Uncheck rules...
   → add "SERVER" → OK - server rooms uncheck at once.
 
+## AUTOVENT: Airflow for Balancing - a room with no exhaust keeps its fresh air - 2026-12-15
+
+User asked: a second balancing column for fresh air, or AL above 100 %?
+"above 100% should be considered a positive pressure for the room".
+Discussed: one column (AL already gives fresh = % x exhaust, so above
+100 % is positive), no second column (a % of the fresh air setting the
+exhaust would cut it below Table 6-4; both filled = a circle). Three
+fixes offered; the user took the first only ("dont do number 2 and 3
+for now"): **a room with no exhaust ignores the %** and keeps its own
+fresh air (110 % of nothing had made an office 0). Not done, on hold:
+never below the ASHRAE fresh air at 100 %+; 100 %+ to the terminals
+(still "sheet only"). The formula gains `AND(..., SUM(AM)>0)`; an update
+upgrades sheets made 8-15 Dec (`VENTBALANCE.Upgrade`); `ForTerminals`
+gives a no-exhaust room its whole fresh air. officetest 679 (three
+mutations caught). Built 2022 / 2025 / 2027 + AUTOVENT-only. In PR 12.
+Not run in Revit. Levels and rooms' New values on a sheet of 8-15 Dec
+show what its own formulas give (0) until it is updated.
+
+## AUTOVENT: Levels and rooms shows every sheet column, Airflow for Balancing too - 2026-12-14
+
+User: "i cant see the airflow for balancing column in the levels and
+rooms window, also many columns from excel sheet are missing from the
+levels and rooms window". Since 2026-10-28 the calculation block showed
+only columns a formula works out (`VENTWHATIF.ColumnsFor`, now gone): 9
+of the office template's 23 were left out - Room Height, No of Bedrooms,
+Alternate approach (Y), % increment (Z), Room/Area served by unit, Air
+Changes Per hour, Over-ride, Airflow for Balancing, Remarks. Now every
+headed, unhidden column after the Space block that the window does not
+show already; the block is headed **Sheet columns** (Columns...: "Sheet
+columns", same key). A balanced room's Sheet / New values Fresh show the
+sheet's own figure (terminals' + balancing), italic, the split on hover;
+Write unchanged (terminals' part). officetest 673 (two mutations
+caught); arrangeflowtest has a new balanced-room block and ventpreview
+all 23 columns + a balanced toilet - both compiled, **NOT run (WPF,
+need the PC)**. Built 2022 / 2025 / 2027 + AUTOVENT-only. Not run in
+Revit. Still open: typing a % in the window (it shows the sheet's).
+
 ## Rebuild.cmd - one double-click to rebuild after a change - 2026-12-14
 
 User: "is there a file that i can use to rebuild the addin every time
