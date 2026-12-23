@@ -197,6 +197,25 @@ namespace ATKINSMEC
                 }
 
                 LogPlacement(map, doc, link, label, tallies, below, above, failed);
+
+                // Its rooms with no area are never searched - said, so a
+                // placement that groups nothing says why (user, 2026-12-06:
+                // the SID ID model's rooms)
+                try
+                {
+                    int idle = new FilteredElementCollector(linked)
+                        .OfCategory(BuiltInCategory.OST_Rooms)
+                        .WhereElementIsNotElementType()
+                        .OfType<Room>()
+                        .Count(r => !(r.Area > 0));
+
+                    if (idle > 0)
+                        VENTAPTLOG.Say(idle + " room(s) with NO AREA (not enclosed, inside another room, or not placed) - not searched.");
+                }
+                catch
+                {
+                    // the count is for the log only
+                }
             }
 
             VENTAPTLOG.Head("Not searched");

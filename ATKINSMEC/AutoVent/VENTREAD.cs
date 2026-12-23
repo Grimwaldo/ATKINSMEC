@@ -72,6 +72,11 @@ namespace ATKINSMEC
             public long Id;
             public string Label = string.Empty;
             public string Span = string.Empty;
+
+            // The span as storeys of this model - LevelSpan's lowest and
+            // highest, int.MinValue for none
+            public int From = int.MinValue;
+            public int To = int.MinValue;
         }
 
         public class Answer
@@ -186,17 +191,18 @@ namespace ATKINSMEC
                     foreach (RVTLINKSELECTION.LinkItem link in RVTLINKSELECTION.GetLinks(doc))
                     {
                         string span;
+                        int from = int.MinValue, to = int.MinValue;
 
                         try
                         {
-                            span = RVTLINKSELECTION.LevelSpan(doc, link.Id, answer.Storeys);
+                            span = RVTLINKSELECTION.LevelSpan(doc, link.Id, answer.Storeys, out from, out to);
                         }
                         catch
                         {
                             span = string.Empty;
                         }
 
-                        answer.Links.Add(new LinkRow { Id = link.Id, Label = link.ToString(), Span = span });
+                        answer.Links.Add(new LinkRow { Id = link.Id, Label = link.ToString(), Span = span, From = from, To = to });
                     }
                 }
                 catch (Exception ex)

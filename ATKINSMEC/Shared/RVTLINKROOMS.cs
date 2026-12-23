@@ -24,6 +24,56 @@ namespace ATKINSMEC
             return VENTWindow.RoomRow.KeyOf(linkId, roomId);
         }
 
+        // THE ROOM COUNT ON A LINK'S ROW of AUTOVENT's links list (after
+        // LevelSpan's span): "412 room(s)", and how many will be skipped for
+        // standing below every level of this model or a storey or more over
+        // its top one. Short where the span has just said "below
+        // B1_BASEMENT" or "above L17": the two usually come together - rooms
+        // down there stand on a slab down there - and the long form ran off
+        // the end of the row at 100% scaling.
+        //
+        // A MODEL WHOSE ROOMS ALL HAVE NO AREA SAYS SO (user, 2026-12-06:
+        // "it doesnt detect the ID model in revit 2024" - its row said "no
+        // rooms" and nothing said why). Every AUTOVENT list reads rooms WITH
+        // an area only, so "no rooms" hid rooms that were there but not
+        // enclosed (or redundant), or never placed: "37 room(s), none
+        // enclosed", "37 room(s): 30 not enclosed, 7 not placed". Only when
+        // none has an area - the row stays short otherwise.
+        public static string Counted(
+            int rooms, int below, int above, bool spanSaysSo,
+            int notEnclosed = 0, int notPlaced = 0)
+        {
+            if (rooms == 0)
+            {
+                int without = notEnclosed + notPlaced;
+
+                if (without == 0)
+                    return "no rooms";
+
+                if (notPlaced == 0)
+                    return without + " room(s), none enclosed";
+
+                if (notEnclosed == 0)
+                    return without + " room(s), none placed";
+
+                return without + " room(s): " + notEnclosed + " not enclosed, " + notPlaced + " not placed";
+            }
+
+            var outside = new List<string>();
+
+            if (below > 0)
+                outside.Add(below + " below");
+
+            if (above > 0)
+                outside.Add(above + " above");
+
+            if (outside.Count == 0)
+                return rooms + " room(s)";
+
+            return rooms + " room(s), " + string.Join(", ", outside) +
+                   (spanSaysSo ? string.Empty : " this model's levels");
+        }
+
         public class LinkedRoom
         {
             public long LinkId { get; set; }
