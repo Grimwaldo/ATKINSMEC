@@ -354,6 +354,14 @@ namespace ATKINSMEC
             if (group == null || group.Start.Row == group.End.Row)
                 return Number(ws.Cells[row, layout.ExhaustAirCol].Value);
 
+            // Its own part of the group's total, where that is MergeAir's; else
+            // the sheet's room formula
+            Total total = TotalOf(ws.Cells[group.Start.Row, layout.ExhaustAirCol].Formula, group.Start.Row, group.End.Row);
+            string part = total == null ? null : total.PartOf(row);
+
+            if (part != null)
+                return Number(ws.Calculate("N(" + part + ")"));
+
             string formula = RoomExhaust(ws, layout);
 
             if (formula == null)
@@ -403,6 +411,266 @@ namespace ATKINSMEC
         private static double Ceiling5(double x)
         {
             return x <= 0 ? 0 : Math.Ceiling(Math.Round(x, 9) / 5) * 5;
+        }
+
+        // ==================================================
+        // A merged group's total, room by room
+        // ==================================================
+        //
+        // A MERGED GROUP'S TOTAL AS VENTROWS.MergeAir WRITES IT - each room's
+        // own formula, or number, added through N(), "" while every part is
+        // "" - taken apart, so a % typed in Levels and rooms on a room of a
+        // sheet made before 2026-12-08 (its parts not reading the % yet) can
+        // be read through its own part, as an export would make it (user,
+        // 2026-12-24: KIFAF 9's merged rooms, "1. yes").
+
+        public sealed class Total
+        {
+            // IF(<parts joined>="","",<sum>) - else the sum alone (MergeAir,
+            // past 8000 characters)
+            public bool Blank;
+
+            // Each part, in order, and the row of the group it reads - 0 for
+            // a number, or a part reading more than one row of the group
+            public List<KeyValuePair<int, string>> Parts = new List<KeyValuePair<int, string>>();
+
+            // As MergeAir writes it
+            public string Formula()
+            {
+                string sum = string.Join("+", Parts.Select(p => "N(" + p.Value + ")"));
+
+                if (!Blank)
+                    return sum;
+
+                string blank = "IF(" + string.Join("&", Parts.Select(p => "(" + p.Value + ")")) + "=\"\",\"\"," + sum + ")";
+
+                return blank.Length <= 8000 ? blank : sum;
+            }
+
+            // A row's own part; null when it has none
+            public string PartOf(int row)
+            {
+                foreach (KeyValuePair<int, string> part in Parts)
+                {
+                    if (part.Key == row)
+                        return part.Value;
+                }
+
+                return null;
+            }
+        }
+
+        // The total on a group's first cell (A1, rows top to bottom) taken
+        // apart; null for any formula MergeAir did not write - a total typed,
+        // or one made by hand
+        public static Total TotalOf(string formulaA1, int top, int bottom)
+        {
+            string f = (formulaA1 ?? string.Empty).Trim().TrimStart('=');
+
+            if (f.Length == 0)
+                return null;
+
+            var total = new Total();
+
+            string sum = f;
+            string joined = null;
+
+            if (f.StartsWith("IF(", StringComparison.OrdinalIgnoreCase))
+            {
+                int close;
+                List<string> args = Args(f, 2, out close);
+
+                if (args == null || close != f.Length - 1 || args.Count != 3 || args[1] != "\"\"" ||
+                    !args[0].EndsWith("=\"\"", StringComparison.Ordinal))
+                    return null;
+
+                joined = args[0].Substring(0, args[0].Length - 3);
+                sum = args[2];
+                total.Blank = true;
+            }
+
+            List<string> terms = Terms(sum);
+
+            if (terms == null || terms.Count == 0)
+                return null;
+
+            var parts = new List<string>();
+
+            foreach (string term in terms)
+            {
+                if (!term.StartsWith("N(", StringComparison.OrdinalIgnoreCase))
+                    return null;
+
+                int close;
+                List<string> args = Args(term, 1, out close);
+
+                if (args == null || close != term.Length - 1 || args.Count != 1 || args[0].Length == 0)
+                    return null;
+
+                parts.Add(args[0]);
+            }
+
+            if (joined != null && joined != string.Join("&", parts.Select(p => "(" + p + ")")))
+                return null;
+
+            // Each part's row: the one row of the group it reads
+            var rows = parts.Select(p => RowRead(p, top, bottom)).ToList();
+
+            for (int i = 0; i < parts.Count; i++)
+            {
+                int row = rows[i];
+
+                // Two parts on one row: neither is that row's
+                if (row > 0 && rows.Count(r => r == row) > 1)
+                    row = 0;
+
+                total.Parts.Add(new KeyValuePair<int, string>(row, parts[i]));
+            }
+
+            return total;
+        }
+
+        // The one row between top and bottom a formula's cells are on; 0
+        // for none, or more than one
+        private static int RowRead(string formulaA1, int top, int bottom)
+        {
+            var rows = new HashSet<int>();
+
+            foreach (Match m in A1.Matches(formulaA1))
+            {
+                if (m.Groups["str"].Success || m.Groups["sheet"].Success)
+                    continue;
+
+                foreach (Match cell in Regex.Matches(m.Groups["ref"].Value, @"\$?[A-Za-z]{1,3}\$?(\d+)"))
+                {
+                    int row;
+
+                    if (int.TryParse(cell.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out row) &&
+                        row >= top && row <= bottom)
+                        rows.Add(row);
+                }
+            }
+
+            return rows.Count == 1 ? rows.First() : 0;
+        }
+
+        // A sum's terms, split where a + stands outside any brackets and
+        // text; null if the brackets do not close
+        private static List<string> Terms(string f)
+        {
+            var terms = new List<string>();
+            int depth = 0;
+            int start = 0;
+            bool inString = false;
+
+            for (int i = 0; i < f.Length; i++)
+            {
+                char ch = f[i];
+
+                if (inString)
+                {
+                    if (ch == '"')
+                    {
+                        if (i + 1 < f.Length && f[i + 1] == '"')
+                            i++;
+                        else
+                            inString = false;
+                    }
+
+                    continue;
+                }
+
+                switch (ch)
+                {
+                    case '"':
+                        inString = true;
+                        break;
+
+                    case '(':
+                    case '{':
+                        depth++;
+                        break;
+
+                    case ')':
+                    case '}':
+                        depth--;
+
+                        if (depth < 0)
+                            return null;
+
+                        break;
+
+                    case '+':
+                        if (depth == 0)
+                        {
+                            terms.Add(f.Substring(start, i - start));
+                            start = i + 1;
+                        }
+
+                        break;
+                }
+            }
+
+            if (depth != 0 || inString)
+                return null;
+
+            terms.Add(f.Substring(start));
+
+            return terms;
+        }
+
+        // A room's part of a FRESH AIR total, with a % typed: the % of its
+        // exhaust first - where it has one - its own part after it, as
+        // Formulas makes a room's fresh air; and where its exhaust cell holds
+        // its extract group's total, its own exhaust (ownExhaust) in place of
+        // the cell, as OwnExhaust makes it. A part reading the % already, as
+        // it is; null when its exhaust is a group's and its own is not known.
+        public static string FreshPart(VENTSHEET.SheetLayout layout, int row, string partA1, string ownExhaust, bool exhaustMerged)
+        {
+            if (!Ready(layout) || string.IsNullOrEmpty(partA1))
+                return partA1;
+
+            string pct = "SUM(" + ExcelCellAddress.GetColumnLetter(layout.BalancingCol) + row.ToString(CultureInfo.InvariantCulture) + ")";
+
+            if (partA1.IndexOf("IF(AND(" + pct + ">0,", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                partA1.IndexOf("IF(" + pct + ">0,", StringComparison.OrdinalIgnoreCase) >= 0)
+                return partA1;
+
+            if (exhaustMerged && ownExhaust == null)
+                return null;
+
+            string ex = "SUM(" + ExcelCellAddress.GetColumnLetter(layout.ExhaustAirCol) + row.ToString(CultureInfo.InvariantCulture) + ")";
+
+            // As Taken, on the room's own row
+            string made = "IF(AND(" + pct + ">0," + ex + ">0),CEILING(" + pct + "*" + ex + ",5)," + partA1.TrimStart('=', '+') + ")";
+
+            if (exhaustMerged)
+                made = Replace(A1, made, r => Is(r, row, layout.ExhaustAirCol), "N(" + ownExhaust + ")");
+
+            return made;
+        }
+
+        // A room's part of an EXTRACT total, with a % typed: no reading of
+        // the % - as Formulas frees the exhaust
+        public static string ExhaustPart(VENTSHEET.SheetLayout layout, int row, string partA1)
+        {
+            if (!Ready(layout) || string.IsNullOrEmpty(partA1))
+                return partA1;
+
+            string without = Replace(A1, partA1, r => Is(r, row, layout.BalancingCol), "\"\"");
+
+            return without == partA1 ? partA1 : Simplify(without);
+        }
+
+        // ...and a fresh air formula (A1) on its own row whose exhaust cell
+        // holds its extract group's total: the room's own exhaust in place of
+        // the cell, as OwnExhaust makes it
+        public static string WithOwnExhaust(VENTSHEET.SheetLayout layout, int row, string formulaA1, string ownExhaust)
+        {
+            if (!Ready(layout) || string.IsNullOrEmpty(formulaA1) || ownExhaust == null)
+                return formulaA1;
+
+            return Replace(A1, formulaA1, r => Is(r, row, layout.ExhaustAirCol), "N(" + ownExhaust + ")");
         }
 
         // ==================================================

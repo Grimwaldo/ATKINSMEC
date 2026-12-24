@@ -65,6 +65,7 @@ internal static class Program
         AddToBareTest(template);
         BalancingTests(template);
         BalancingTypedTests(template);
+        BalancingMergedTests();
         RefusalTests(template);
 
         Console.WriteLine();
@@ -3742,6 +3743,179 @@ internal static class Program
                       label + ": the sheet works the % out - 60 % of 85 is 55, the store's own 15, the pair 30 + 20 = 50 - " +
                       Fresh("101") + ", " + Fresh("102") + ", " + Fresh("106"));
             }
+        }
+    }
+
+    // A % TYPED ON A MERGED ROOM of a sheet made before the % (user,
+    // 2026-12-24: KIFAF 9, exported 27 Oct - 26 merged rooms whose % changed
+    // nothing): the group's total made again, each room read through its own
+    // part, as an export makes it. The oracle: the same sheet unmerged.
+    static void BalancingMergedTests()
+    {
+        Console.WriteLine();
+        Console.WriteLine("== Airflow for Balancing typed on merged rooms of a sheet from before the %");
+
+        // ---- a total as MergeAir writes it, taken apart
+        string written = "IF((W5+1)&(X6)&(7)=\"\",\"\",N(W5+1)+N(X6)+N(7))";
+        VENTBALANCE.Total t = VENTBALANCE.TotalOf(written, 5, 7);
+
+        Check(t != null && t.Blank && t.Parts.Select(p => p.Key).SequenceEqual(new[] { 5, 6, 0 }) && t.PartOf(6) == "X6" &&
+              t.Formula() == written,
+              "a merged total taken apart: each room's part and its row (a number on none), written back the same");
+
+        VENTBALANCE.Total sum = VENTBALANCE.TotalOf("N(IF(W5=\"a+b\",1,2))+N(W6+W7)+N($X$470+X7)", 5, 7);
+
+        Check(sum != null && !sum.Blank && sum.Parts.Count == 3 && sum.Parts[0].Key == 5 && sum.Parts[1].Key == 0 && sum.Parts[2].Key == 7,
+              "...the sum alone too; a + in text is not a new part; a part on two rows is on none; a helper cell far off is not a row of it");
+
+        Check(VENTBALANCE.TotalOf("SUM(AA5:AA6)", 5, 6) == null && VENTBALANCE.TotalOf("IF(A1>0,1,2)", 5, 6) == null &&
+              VENTBALANCE.TotalOf("IF((W5)&(X6)=\"\",\"\",N(W5)+N(X7))", 5, 7) == null && VENTBALANCE.TotalOf("45", 5, 6) == null,
+              "a total MergeAir did not write is not taken apart - a SUM, another IF, parts that disagree, a number typed");
+
+        // ---- a room's part, % typed
+        var shape = new VENTSHEET.SheetLayout { FreshAirCol = 27, BalancingCol = 38, ExhaustAirCol = 39 };
+
+        Check(VENTBALANCE.FreshPart(shape, 5, "IF(W5=\"\",1,2)", null, false) ==
+              "IF(AND(SUM(AL5)>0,SUM(AM5)>0),CEILING(SUM(AL5)*SUM(AM5),5),IF(W5=\"\",1,2))",
+              "a fresh air part: the % of the room's exhaust first, its own part after it");
+
+        string reads = "IF(AND(SUM(AL5)>0,SUM(AM5)>0),CEILING(SUM(AL5)*SUM(AM5),5),Z5)";
+
+        Check(VENTBALANCE.FreshPart(shape, 5, reads, null, false) == reads,
+              "...one reading the % already, as it is");
+
+        Check(VENTBALANCE.FreshPart(shape, 5, "Z5", "AJ5+1", true) ==
+              "IF(AND(SUM(AL5)>0,SUM(N(AJ5+1))>0),CEILING(SUM(AL5)*SUM(N(AJ5+1)),5),Z5)" &&
+              VENTBALANCE.FreshPart(shape, 5, "Z5", null, true) == null,
+              "...its exhaust a group's: its own exhaust in place of the cell; not known - nothing made");
+
+        // The extract part freed as Formulas frees the room's exhaust formula
+        string officeA1 = "IF(AND(AC5=\"\",AL5=\"\",AJ5=\"\"),\"\",IF(AK5=\"Yes\",IF(AL5=\"\",CEILING(AJ5,5),CEILING(MAX(AJ5,AL5),5)),CEILING(MAX(AJ5,AH5),5)))";
+        var f = new string[41];
+        f[39] = OfficeOpenXml.Core.R1C1Translator.ToR1C1Formula(officeA1, 5, 39);
+        VENTBALANCE.Formulas(shape, f);
+
+        Check(VENTBALANCE.ExhaustPart(shape, 5, officeA1) == OfficeOpenXml.Core.R1C1Translator.FromR1C1Formula(f[39], 5, 39, false) &&
+              !VENTBALANCE.ExhaustPart(shape, 5, officeA1).Contains("AL5"),
+              "an extract part: no reading of the %, as an export frees the exhaust - " + VENTBALANCE.ExhaustPart(shape, 5, officeA1));
+
+        // ---- the old sheet, merged as the 27 Oct export merged it: the
+        //   toilet 101 and the store 102 one fresh air group, the store and
+        //   the office 103 one extract group
+        string oldPath = Path.Combine(Out, "balancing-old.xlsx");
+        string flat = Path.Combine(Out, "balancing-old-flat.xlsx");
+        string merged = Path.Combine(Out, "balancing-old-merged.xlsx");
+
+        int r101 = 0, r102 = 0, r103 = 0;
+
+        foreach (string path in new[] { flat, merged })
+        {
+            using (var p = new ExcelPackage(new FileInfo(oldPath)))
+            {
+                ExcelWorksheet ws = p.Workbook.Worksheets["Vent"];
+                VENTSHEET.SheetLayout layout = VENTSHEET.DetectLayout(ws, false);
+
+                r101 = RowOf(ws, layout, "101");
+                r102 = RowOf(ws, layout, "102");
+                r103 = RowOf(ws, layout, "103");
+
+                ws.Cells[r102, layout.BalancingCol].Formula = null;
+                ws.Cells[r102, layout.BalancingCol].Value = null;
+
+                // No row reading the % anywhere, as in KIFAF 9: every other
+                // room given a plain fresh air
+                for (int r = layout.FirstDataRow; r <= ws.Dimension.End.Row; r++)
+                {
+                    if (!VENTBALANCE.Reads(layout, ws.Cells[r, layout.FreshAirCol].FormulaR1C1))
+                        continue;
+
+                    foreach (string m in ws.MergedCells.ToList())
+                    {
+                        if (!string.IsNullOrEmpty(m) && new ExcelAddress(m).Start.Row <= r && new ExcelAddress(m).End.Row >= r &&
+                            new ExcelAddress(m).Start.Column <= layout.FreshAirCol && new ExcelAddress(m).End.Column >= layout.FreshAirCol)
+                            ws.Cells[m].Merge = false;
+                    }
+
+                    ws.Cells[r, layout.FreshAirCol].Formula = null;
+                    ws.Cells[r, layout.FreshAirCol].Value = 10d;
+                }
+
+                if (path == merged)
+                {
+                    VENTTEMPLATE.Room toilet = Rm("9:1", "TOILET", "101", 10), store = Rm("9:2", "STORE", "102", 10), office = Rm("9:3", "OFFICE", "103", 20);
+
+                    toilet.Merge = store.Merge = "9:1";
+                    store.ExtractMerge = office.ExtractMerge = "9:2";
+
+                    VENTROWS.MergeAir(ws, layout, new List<KeyValuePair<int, VENTTEMPLATE.Room>>
+                    {
+                        new KeyValuePair<int, VENTTEMPLATE.Room>(r101, toilet),
+                        new KeyValuePair<int, VENTTEMPLATE.Room>(r102, store),
+                        new KeyValuePair<int, VENTTEMPLATE.Room>(r103, office)
+                    });
+                }
+
+                p.Workbook.Calculate();
+                p.SaveAs(new FileInfo(path));
+            }
+        }
+
+        var typed = new Dictionary<int, VENTARRANGE.RoomOccupancy>
+        {
+            [r101] = new VENTARRANGE.RoomOccupancy { Balancing = 0.5 },
+            [r102] = new VENTARRANGE.RoomOccupancy { Balancing = 1.5 },
+            [r103] = new VENTARRANGE.RoomOccupancy { Balancing = 0.8 }
+        };
+
+        Dictionary<int, VENTFLOWS.Calc> one, sheet, many, back;
+
+        using (VENTWHATIF w = VENTWHATIF.Open(flat, "Vent", out string trouble))
+            one = w.Apply(typed);
+
+        double Whole(VENTFLOWS.Calc c) => c.Air.Fresh + c.Balancing;
+
+        using (VENTWHATIF w = VENTWHATIF.Open(merged, "Vent", out string trouble))
+        {
+            sheet = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy>());
+            many = w.Apply(typed);
+            back = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy>());
+
+            // Only the store, in both groups: no room on its own reads the %
+            Dictionary<int, VENTFLOWS.Calc> store = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy> { [r102] = typed[r102] });
+
+            Check(store[r101].Balancing == one[r102].Balancing && store[r101].Air.Fresh == sheet[r101].Air.Fresh,
+                  "only the store typed: its part of the group the balancing air - of its own exhaust, read from its part of the extract group - " +
+                  store[r101].Balancing + " / " + store[r101].Air.Fresh);
+
+            back = w.Apply(new Dictionary<int, VENTARRANGE.RoomOccupancy>());
+
+            Console.WriteLine("        rooms on their own: 101 " + Whole(one[r101]) + " (" + one[r101].Balancing + "), 102 " + Whole(one[r102]) +
+                              " (" + one[r102].Balancing + "), 103 " + Whole(one[r103]) + " (" + one[r103].Balancing + "); exhaust 102 " +
+                              one[r102].Air.Extract + ", 103 " + one[r103].Air.Extract);
+            Console.WriteLine("        merged, as the sheet: fresh " + Whole(sheet[r101]) + ", extract " + sheet[r102].Air.Extract +
+                              "; typed: fresh " + Whole(many[r101]) + " (" + many[r101].Balancing + "), extract " + many[r102].Air.Extract +
+                              ", 103 " + Whole(many[r103]) + " (" + many[r103].Balancing + ")");
+
+            Check(one[r101].Balancing > 0 && one[r102].Balancing > 0 && one[r103].Balancing > 0 &&
+                  Whole(many[r101]) != Whole(sheet[r101]),
+                  "each room's % counts on its own, and the merged group's fresh air is no longer the sheet's - " +
+                  Whole(sheet[r101]) + " -> " + Whole(many[r101]));
+
+            Check(Whole(many[r101]) == Whole(one[r101]) + Whole(one[r102]) && many[r101].Balancing == one[r101].Balancing + one[r102].Balancing &&
+                  many[r101].Air.Fresh == 0,
+                  "the fresh air group: the two rooms' own figures added, all of it balancing air, none to terminals - " +
+                  Whole(many[r101]) + " (" + many[r101].Balancing + ")");
+
+            Check(many[r102].Air.Extract == one[r102].Air.Extract + one[r103].Air.Extract,
+                  "the extract group: the two rooms' own exhausts added, the % read by neither - " + many[r102].Air.Extract);
+
+            Check(Whole(many[r103]) == Whole(one[r103]) && many[r103].Balancing == one[r103].Balancing && many[r103].Air.Fresh == 0,
+                  "the office, its fresh air its own and its exhaust in the group: 80 % of its OWN exhaust - " +
+                  Whole(many[r103]) + " (" + many[r103].Balancing + ")");
+
+            Check(Whole(back[r101]) == Whole(sheet[r101]) && back[r101].Balancing == 0 && back[r102].Air.Extract == sheet[r102].Air.Extract &&
+                  Whole(back[r103]) == Whole(sheet[r103]),
+                  "nothing typed: both groups as the sheet has them again");
         }
     }
 

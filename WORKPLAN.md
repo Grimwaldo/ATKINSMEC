@@ -275,6 +275,24 @@ uncheck the elec. rooms and IDF rooms automatically from the list", then
   arch model → List rooms - ELEC / IDF rooms unchecked; Uncheck rules...
   → add "SERVER" → OK - server rooms uncheck at once.
 
+## AUTOVENT: a % typed on a merged room counts - 2026-12-24
+
+User: "so if i enter the % why isnt the airflow changing ?". Checked on
+his PC: PR 19 loaded, 120 % / 130 % saved on KIFAF 121.317 / 121.320;
+on Desktop\KIFAF 9.xlsx (read only) the New values did change (0 -> 15,
+10 -> 15 - CEILING 5 on 10 L/s exhausts makes 101-150 % all 15). The bug:
+a room in a merged fresh or extract group of a sheet made before
+2026-12-08 never changed (PutBalancing skipped merged rows; KIFAF 9 has 26,
+KITCHEN 121.126 unchanged at 120 % and 300 %). Fix ("1. yes"):
+`VENTWHATIF.Totals` makes each group's total again from the sheet's
+(`VENTBALANCE.TotalOf`), each typed room's part read through its % as an
+export makes it; a fresh air of its own whose exhaust is a group's reads
+its own part (`OwnExhaust`); `OwnExhaustAir` reads a room's part of an
+extract total first. KIFAF 9: 121.126 at 120 % adds 30 to its group.
+officetest 718 (+13; four mutations caught - freeing an extract part is
+value-neutral, checked as formula text). Terminals in a room with a %
+stay at 0 (asked; "make it stay at 0"). Not run in Revit.
+
 ## AUTOVENT: Airflow for Balancing typed in Levels and rooms - 2026-12-23
 
 User: "why cant i edit the values in the airflow for balancing column".
