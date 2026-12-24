@@ -444,9 +444,15 @@ plain status lines.
   the sheet leaves it), saved as the `roomoccupancy` line's 7th field;
   worked out in the copy (`VENTWHATIF.PutBalancing`: the cell as 0%, and
   a row whose fresh air does not read the % yet - the office's own sheet -
-  made as an export makes it, `VENTBALANCE.Formulas`; not on a merged
-  row); written by a NEW WORKBOOK or ADDED WORKSHEET only
-  (`VENTOCCUPANCY.Chosen`, `Filled.ChosenBalancing`), never by an update.
+  made as an export makes it, `VENTBALANCE.Formulas`; **a merged group's
+  total made again from each room's own part** - `VENTWHATIF.Totals`,
+  `VENTBALANCE.TotalOf` takes MergeAir's total apart, `FreshPart` /
+  `ExhaustPart` / `OwnExhaust` as an export makes them; any other total
+  left alone - user, 2026-12-24: KIFAF 9, exported 27 Oct, 26 merged
+  rooms whose % changed nothing); written by a NEW WORKBOOK or ADDED
+  WORKSHEET only (`VENTOCCUPANCY.Chosen`, `Filled.ChosenBalancing`), never
+  by an update. **A room with a % gives its terminals 0 fresh air** (all
+  of it is balancing air; asked 2026-12-24, user: "make it stay at 0").
 - **Columns...** (`VENTCOLUMNS`, per PERSON in
   `%AppData%\ATKINSMEC\autovent_columns.txt`, each key on / off so a new
   one takes its default): Notes, Room m² m, Sheet m², Occupancy

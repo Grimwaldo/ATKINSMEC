@@ -284,6 +284,9 @@ namespace ATKINSMEC
                 dirty.Add(row);
             }
 
+            // The merged groups those rows are in, made again (a % typed)
+            Totals(dirty);
+
             var tops = new HashSet<int>();
 
             foreach (int row in _applied.Keys)
@@ -397,13 +400,14 @@ namespace ATKINSMEC
 
         // THE BALANCING % TYPED IN LEVELS AND ROOMS: into the row's cell, as
         // a percentage - and, where the row's fresh air does not take the %
-        // yet (the office's own sheet, never exported by AUTOVENT), its
-        // fresh air and exhaust made as an export makes them
-        // (VENTBALANCE.Formulas), so the new values are what that export
-        // would work out. Not on a merged group's row: its first row holds
-        // the group's total, which an export builds from each room's own
-        // formula - one sheet made by AUTOVENT reads each room's % already.
-        // None chosen: the cells as the sheet had them.
+        // yet (the office's own sheet, or one AUTOVENT made before
+        // 2026-12-08), its fresh air and exhaust made as an export makes
+        // them (VENTBALANCE.Formulas), so the new values are what that
+        // export would work out. A cell holding a merged group's total, or
+        // nothing, is left to Totals, which makes the total again from each
+        // room's own part; a fresh air of its own whose exhaust cell is a
+        // group's reads the room's part of that group (OwnExhaust). None
+        // chosen: the cells as the sheet had them.
         private void PutBalancing(int row, double? fraction)
         {
             if (!VENTBALANCE.Ready(Layout))
@@ -423,7 +427,11 @@ namespace ATKINSMEC
             Write(row, balancing, double.IsNaN(fraction.Value) ? 0d : fraction.Value);
             Format(row, balancing, VENTBALANCE.Format);
 
-            if (TopOf(row, fresh) > 0 || TopOf(row, exhaust) > 0)
+            // A cell holding a merged group's total (or nothing) is the
+            // group's: Totals makes it
+            bool freshMerged = TopOf(row, fresh) > 0, exhaustMerged = TopOf(row, exhaust) > 0;
+
+            if (freshMerged && exhaustMerged)
                 return;
 
             try
@@ -432,7 +440,7 @@ namespace ATKINSMEC
 
                 foreach (int col in new[] { fresh, exhaust })
                 {
-                    if (!string.IsNullOrEmpty(_ws.Cells[row, col].Formula))
+                    if (!(col == fresh ? freshMerged : exhaustMerged) && !string.IsNullOrEmpty(_ws.Cells[row, col].Formula))
                         formulas[col] = _ws.Cells[row, col].FormulaR1C1;
                 }
 
@@ -440,16 +448,170 @@ namespace ATKINSMEC
 
                 VENTBALANCE.Formulas(Layout, formulas);
 
+                // Its own fresh air, its exhaust a group's: the fresh air reads
+                // its own part of that group - not known, the cell as it was
+                string own = null;
+
+                if (exhaustMerged && formulas[fresh] != before[fresh] && (own = OwnExhaust(row)) == null)
+                    formulas[fresh] = before[fresh];
+
                 foreach (int col in new[] { fresh, exhaust })
                 {
                     if (formulas[col] != before[col] && !string.IsNullOrEmpty(formulas[col]))
                         WriteFormula(row, col, formulas[col]);
+                }
+
+                if (own != null && formulas[fresh] != before[fresh])
+                {
+                    ExcelRange cell = _ws.Cells[row, fresh];
+                    cell.Formula = VENTBALANCE.WithOwnExhaust(Layout, row, cell.Formula, own);
                 }
             }
             catch
             {
                 // the row's own formulas, then
             }
+        }
+
+        // ==================================================
+        // Merged groups
+        // ==================================================
+
+        // EVERY MERGED GROUP A CHANGED ROW IS IN, EITHER SIDE: its total made
+        // again from the sheet's own (VENTBALANCE.Total), each room with a %
+        // typed read through its own part, as an export makes it - a sheet
+        // made before 2026-12-08 has parts that do not read the % (user,
+        // 2026-12-24: KIFAF 9, exported 27 Oct, had 26 merged rooms whose %
+        // changed nothing). No room with a %: the sheet's total. A total
+        // MergeAir did not write stays as it is.
+        private void Totals(IEnumerable<int> rows)
+        {
+            if (!VENTBALANCE.Ready(Layout))
+                return;
+
+            var done = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (int row in rows)
+            {
+                foreach (int col in new[] { Layout.FreshAirCol, Layout.ExhaustAirCol })
+                {
+                    int top = TopOf(row, col);
+
+                    if (top <= 0 || !done.Add(col + ":" + top))
+                        continue;
+
+                    try
+                    {
+                        Total(top, BottomOf(row, col), col);
+                    }
+                    catch
+                    {
+                        // the sheet's total, then
+                    }
+                }
+            }
+        }
+
+        private void Total(int top, int bottom, int col)
+        {
+            bool fresh = col == Layout.FreshAirCol;
+
+            VENTBALANCE.Total total = VENTBALANCE.TotalOf(SheetFormula(top, col), top, bottom);
+
+            if (total == null)
+                return;
+
+            bool changed = false;
+
+            for (int i = 0; i < total.Parts.Count; i++)
+            {
+                int row = total.Parts[i].Key;
+
+                if (row <= 0 || !Typed(row))
+                    continue;
+
+                string part = total.Parts[i].Value;
+
+                string made = fresh
+                    ? VENTBALANCE.FreshPart(Layout, row, part, OwnExhaust(row), TopOf(row, Layout.ExhaustAirCol) > 0)
+                    : VENTBALANCE.ExhaustPart(Layout, row, part);
+
+                if (made == null || made == part)
+                    continue;
+
+                total.Parts[i] = new KeyValuePair<int, string>(row, made);
+                changed = true;
+            }
+
+            if (!changed)
+            {
+                Restore(top, col);
+                return;
+            }
+
+            ExcelRange cell = _ws.Cells[top, col];
+
+            long at = Address(top, col);
+
+            if (!_original.ContainsKey(at))
+                _original[at] = new KeyValuePair<string, object>(cell.Formula, cell.Value);
+
+            cell.Formula = total.Formula();
+        }
+
+        // A room with a % typed here
+        private bool Typed(int row)
+        {
+            VENTARRANGE.RoomOccupancy chosen;
+
+            return _applied.TryGetValue(row, out chosen) && chosen != null && chosen.Balancing.HasValue;
+        }
+
+        // A ROOM'S OWN EXHAUST where its cell is part of an extract group: its
+        // part of the sheet's total, freed of the % (VENTBALANCE.ExhaustPart);
+        // "0" for a room with no part; null when the total is not MergeAir's
+        private string OwnExhaust(int row)
+        {
+            int col = Layout.ExhaustAirCol;
+            int top = TopOf(row, col);
+
+            if (top <= 0)
+                return null;
+
+            VENTBALANCE.Total total = VENTBALANCE.TotalOf(SheetFormula(top, col), top, BottomOf(row, col));
+
+            if (total == null)
+                return null;
+
+            string part = total.PartOf(row);
+
+            if (part == null)
+                return total.Parts.Any(p => p.Key == 0 && !IsNumber(p.Value)) ? null : "0";
+
+            return VENTBALANCE.ExhaustPart(Layout, row, part);
+        }
+
+        private static bool IsNumber(string text)
+        {
+            double number;
+
+            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out number);
+        }
+
+        // A cell's formula as the sheet had it (A1), before any choice here
+        private string SheetFormula(int row, int col)
+        {
+            KeyValuePair<string, object> was;
+
+            return _original.TryGetValue(Address(row, col), out was) ? was.Key : _ws.Cells[row, col].Formula;
+        }
+
+        // A cell's merge's last row
+        private int BottomOf(int row, int col)
+        {
+            string merged = _ws.MergedCells[row, col];
+
+            return string.IsNullOrEmpty(merged) ? row : new ExcelAddress(merged).End.Row;
         }
 
         private void PutText(int row, int col, string text)
